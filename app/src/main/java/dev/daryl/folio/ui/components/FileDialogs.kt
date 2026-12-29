@@ -95,9 +95,15 @@ fun FileDialogs(state: FileDialogState, vm: MainViewModel, showInFolder: Boolean
             recentDestinations = vm.recentDestinations,
             pinnedFolders = vm.pinnedFolders,
             volumes = vm.volumes,
+            currentDir = vm.currentDir,
+            showHidden = vm.showHidden,
             onPickFolder = { dir ->
                 state.destinationRequest = null
                 vm.copyOrMoveTo(req.files, dir, req.move)
+            },
+            onCreateFolderAndPick = { parentDir, folderName ->
+                state.destinationRequest = null
+                vm.createFolderAndCopyOrMove(req.files, parentDir, folderName, req.move)
             },
             onBrowseManually = {
                 state.destinationRequest = null

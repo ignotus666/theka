@@ -925,6 +925,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun createFolderAndCopyOrMove(files: List<File>, parentDir: File, folderName: String, move: Boolean) {
+        val cleanName = folderName.trim()
+        if (files.isEmpty() || cleanName.isEmpty()) return
+        selection = emptySet()
+        clipboard = null
+        runOperation(if (move) "Moving to $cleanName" else "Copying to $cleanName") { progress ->
+            val parentCanonical = parentDir.canonicalPath
+            files.forEach { src ->
+                val srcCanonical = src.canonicalPath
+                if (src.isDirectory && (parentCanonical == srcCanonical || parentCanonical.startsWith(srcCanonical + File.separator))) {
+                    throw java.io.IOException("Can't ${if (move) "move" else "copy"} \"${src.name}\" into itself")
+                }
+            }
+            val newDir = FileOperations.createFolder(parentDir, cleanName)
+            val created = try {
+                FileOperations.transfer(files, newDir, move, progress)
+            } catch (e: Throwable) {
+                if (newDir.listFiles().isNullOrEmpty()) newDir.delete()
+                throw e
+            }
+            withContext(Dispatchers.Main) { recordRecentDestination(newDir) }
+            scan(if (move) files + created + newDir else created + newDir)
+            "${if (move) "Moved" else "Copied"} ${created.size} item(s) to ${newDir.name}"
+        }
+    }
+
     fun openCollage(items: List<FileItem>) {
         val images = items.filter { it.category == FileCategory.IMAGE }.take(6)
         if (images.size < 2) {

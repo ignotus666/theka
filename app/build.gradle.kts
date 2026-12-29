@@ -18,7 +18,7 @@ android {
         applicationId = "dev.daryl.folio.files"
         minSdk = 26
         targetSdk = 36
-        versionCode = 86
+        versionCode = 87
         versionName = "2.0"
     }
 

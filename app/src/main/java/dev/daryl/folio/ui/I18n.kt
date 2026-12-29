@@ -499,6 +499,15 @@ object I18n {
         "Prevent PC from modifying or deleting files" to "Evita que el PC modifique o borre archivos",
         "Choose FTP root folder" to "Elegir carpeta raíz FTP",
         "Storage & quick folders" to "Almacenamiento y carpetas rápidas",
+        "Create new folder" to "Crear nueva carpeta",
+        "Create a new folder and move here" to "Crea una carpeta nueva y mueve aquí",
+        "Create a new folder and copy here" to "Crea una carpeta nueva y copia aquí",
+        "Choose where to create it" to "Elige dónde crearla",
+        "Create here" to "Crear aquí",
+        "Folder name" to "Nombre de la carpeta",
+        "Folder already exists" to "La carpeta ya existe",
+        "Invalid name" to "Nombre no válido",
+        "root" to "raíz",
     )
 }
 
