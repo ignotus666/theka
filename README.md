@@ -9,11 +9,11 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/gallery.png" alt="Gallery Home" title="Gallery Home" width="172" />
-  <img src="screenshots/drawer.png" alt="File Tree & Tools" title="File Tree & Tools" width="172" />
-  <img src="screenshots/editor.png" alt="Photo Editor" title="Photo Editor" width="172" />
-  <img src="screenshots/wifi_transfer.png" alt="Wi-Fi Transfer" title="Wi-Fi Transfer" width="172" />
-  <img src="screenshots/ftp_server.png" alt="FTP Server" title="FTP Server" width="172" />
+  <img src="screenshots/gallery.png" alt="Gallery Home" title="Gallery Home" width="160" />
+  <img src="screenshots/drawer.png" alt="File Tree & Tools" title="File Tree & Tools" width="160" />
+  <img src="screenshots/editor.png" alt="Photo Editor" title="Photo Editor" width="160" />
+  <img src="screenshots/wifi_transfer.png" alt="Wi-Fi Transfer" title="Wi-Fi Transfer" width="160" />
+  <img src="screenshots/ftp_server.png" alt="FTP Server" title="FTP Server" width="160" />
 </p>
 <p align="center">
   <sub>Gallery Home &nbsp;•&nbsp; File Tree &amp; Safe Vault &nbsp;•&nbsp; Photo Editor &nbsp;•&nbsp; Wi-Fi Transfer &nbsp;•&nbsp; FTP Server</sub>
