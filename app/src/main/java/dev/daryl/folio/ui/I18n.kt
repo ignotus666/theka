@@ -1,0 +1,509 @@
+package dev.daryl.folio.ui
+
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
+import java.util.Locale
+
+/**
+ * Lightweight, zero-overhead localization helper supporting English (default)
+ * and Spanish (Spain) [es-ES]. Automatically follows the phone's system locale
+ * or the user's explicit override in Settings -> Appearance -> Language.
+ */
+object I18n {
+
+    fun isSpanish(locale: Locale?): Boolean =
+        locale?.language.equals("es", ignoreCase = true)
+
+    fun isSpanish(context: Context): Boolean {
+        val loc = context.resources.configuration.locales.get(0)
+        return isSpanish(loc)
+    }
+
+    fun wrapContext(base: Context, langTag: String): Context {
+        if (langTag.isBlank()) return base
+        val locale = Locale.forLanguageTag(langTag)
+        Locale.setDefault(locale)
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        return base.createConfigurationContext(config)
+    }
+
+    fun tr(spanish: Boolean, en: String): String {
+        if (!spanish) return en
+        return ES_EXACT[en] ?: translateDynamic(en)
+    }
+
+    fun tr(context: Context, en: String): String = tr(isSpanish(context), en)
+
+    private fun translateDynamic(en: String): String {
+        // Common dynamic patterns
+        REGEX_SELECTED.matchEntire(en)?.let { return "${it.groupValues[1]} seleccionados" }
+        REGEX_ITEMS_PLURAL.matchEntire(en)?.let { return "${it.groupValues[1]} elementos" }
+        REGEX_PER_ROW.matchEntire(en)?.let { return "${it.groupValues[1]} por fila" }
+        REGEX_DELETE_Q.matchEntire(en)?.let { return "¿Borrar ${it.groupValues[1]}?" }
+        REGEX_DELETE_PERM_Q.matchEntire(en)?.let { return "¿Borrar \"${it.groupValues[1]}\" permanentemente?" }
+        REGEX_BATCH_RENAME.matchEntire(en)?.let { return "Renombrar en lote (${it.groupValues[1]} elementos)" }
+        REGEX_COLLAGE_TITLE.matchEntire(en)?.let { return "Crear collage (${it.groupValues[1]})" }
+        REGEX_CACHED_DISK.matchEntire(en)?.let { return "${it.groupValues[1]} en caché en disco" }
+        REGEX_DUPLICATE_GROUPS.matchEntire(en)?.let { return "${it.groupValues[1]} grupos de duplicados" }
+        REGEX_EMPTY_TRASH_MSG.matchEntire(en)?.let {
+            return "Se borrarán permanentemente todos los ${it.groupValues[1]} elemento(s) de la Papelera. Esta acción no se puede deshacer."
+        }
+        REGEX_MOVE_TO.matchEntire(en)?.let {
+            val verb = if (it.groupValues[1] == "Move") "Mover" else "Copiar"
+            val n = it.groupValues[2]
+            val unit = if (n == "1") "elemento" else "elementos"
+            return "$verb $n $unit a…"
+        }
+        REGEX_TO_MOVE_COPY.matchEntire(en)?.let {
+            val n = it.groupValues[1]
+            val unit = if (n == "1") "elemento" else "elementos"
+            val verb = if (it.groupValues[3] == "move") "mover" else "copiar"
+            return "$n $unit para $verb"
+        }
+        REGEX_NO_CAT_FOUND.matchEntire(en)?.let {
+            val cat = ES_EXACT[it.groupValues[1].replaceFirstChar { c -> c.uppercase() }]?.lowercase() ?: it.groupValues[1]
+            return "No se encontraron $cat"
+        }
+        REGEX_NOTHING_MATCHES.matchEntire(en)?.let { return "Nada coincide con \"${it.groupValues[1]}\"" }
+        REGEX_WORDS.matchEntire(en)?.let { return "Palabras: ${it.groupValues[1]}" }
+        REGEX_CHARS.matchEntire(en)?.let { return "Caracteres: ${it.groupValues[1]}" }
+        REGEX_PARAS.matchEntire(en)?.let { return "Párrafos: ${it.groupValues[1]}" }
+        REGEX_COPIED_LABEL.matchEntire(en)?.let { return "${it.groupValues[1]} (Copiado)" }
+        return en
+    }
+
+    private val REGEX_SELECTED = Regex("""^(\d+) selected$""")
+    private val REGEX_ITEMS_PLURAL = Regex("""^(\d+) items$""")
+    private val REGEX_PER_ROW = Regex("""^(\d+) per row$""")
+    private val REGEX_DELETE_Q = Regex("""^Delete (.+)\?$""")
+    private val REGEX_DELETE_PERM_Q = Regex("""^Delete "(.+)" permanently\?$""")
+    private val REGEX_BATCH_RENAME = Regex("""^Batch rename \((\d+) items\)$""")
+    private val REGEX_COLLAGE_TITLE = Regex("""^Create collage \((\d+)\)$""")
+    private val REGEX_CACHED_DISK = Regex("""^(.+) cached on disk$""")
+    private val REGEX_DUPLICATE_GROUPS = Regex("""^(\d+) duplicate groups$""")
+    private val REGEX_EMPTY_TRASH_MSG = Regex("""^All (\d+) item\(s\) in Trash will be permanently deleted\. This can't be undone\.$""")
+    private val REGEX_MOVE_TO = Regex("""^(Move|Copy) (\d+) items? to…$""")
+    private val REGEX_TO_MOVE_COPY = Regex("""^(\d+) items? to (move|copy)$""")
+    private val REGEX_NO_CAT_FOUND = Regex("""^No (.+) found$""")
+    private val REGEX_NOTHING_MATCHES = Regex("""^Nothing matches "(.+)"$""")
+    private val REGEX_WORDS = Regex("""^Words: (\d+)$""")
+    private val REGEX_CHARS = Regex("""^Characters: (\d+)$""")
+    private val REGEX_PARAS = Regex("""^Paragraphs: (\d+)$""")
+    private val REGEX_COPIED_LABEL = Regex("""^(.+) \(Copied\)$""")
+
+    private val ES_EXACT: Map<String, String> = mapOf(
+        // App & Navigation
+        "Theka" to "Theka",
+        "Gallery" to "Galería",
+        "Recent" to "Recientes",
+        "Recent files" to "Archivos recientes",
+        "Favourites" to "Favoritos",
+        "Favorites" to "Favoritos",
+        "Images" to "Imágenes",
+        "Videos" to "Vídeos",
+        "Audio" to "Audio",
+        "Docs" to "Docs",
+        "Documents" to "Documentos",
+        "Archives" to "Comprimidos",
+        "APKs" to "APKs",
+        "All" to "Todo",
+        "Photos & Videos" to "Fotos y vídeos",
+        "Settings" to "Ajustes",
+        "Safe Vault" to "Bóveda segura",
+        "Trash" to "Papelera",
+        "Storage analyzer" to "Analizador de almacenamiento",
+        "Search" to "Buscar",
+        "Home" to "Inicio",
+        "Back" to "Atrás",
+        "Close" to "Cerrar",
+        "Cancel" to "Cancelar",
+        "Done" to "Hecho",
+        "Save" to "Guardar",
+        "OK" to "Aceptar",
+        "Delete" to "Borrar",
+        "Remove" to "Quitar",
+        "Clear" to "Limpiar",
+        "Reset" to "Restablecer",
+        "Undo" to "Deshacer",
+        "Redo" to "Rehacer",
+        "Apply" to "Aplicar",
+        "Paste" to "Pegar",
+        "1 item" to "1 elemento",
+        "Today" to "Hoy",
+        "Yesterday" to "Ayer",
+        "This week" to "Esta semana",
+        "Earlier" to "Anteriores",
+
+        // Drawer
+        "Storage" to "Almacenamiento",
+        "Internal storage" to "Almacenamiento interno",
+        "Pinned" to "Fijados",
+        "Pinned folders" to "Carpetas fijadas",
+        "Folders" to "Carpetas",
+        "Tools" to "Herramientas",
+        "Cleaner" to "Limpiador",
+        "Encrypted private folder" to "Carpeta privada cifrada",
+        "30-day recycle bin" to "Papelera de 30 días",
+        "Large files & duplicates" to "Archivos grandes y duplicados",
+
+        // Home / Browser menus & sorting
+        "Date modified" to "Fecha de modificación",
+        "Name" to "Nombre",
+        "Size" to "Tamaño",
+        "Type" to "Tipo",
+        "Item count" to "Número de elementos",
+        "Ascending" to "Ascendente",
+        "Default home page" to "Página de inicio predeterminada",
+        "Set as home" to "Establecer como inicio",
+        "Photos & videos only" to "Solo fotos y vídeos",
+        "Show hidden files" to "Mostrar archivos ocultos",
+        "Grid view" to "Vista de cuadrícula",
+        "List view" to "Vista de lista",
+        "Mosaic view" to "Vista de mosaico",
+        "Pin to drawer" to "Fijar en el panel",
+        "Unpin folder" to "Desfijar carpeta",
+        "New folder" to "Nueva carpeta",
+        "Create" to "Crear",
+        "Select all" to "Seleccionar todo",
+        "Couldn't open folder" to "No se pudo abrir la carpeta",
+        "No results" to "Sin resultados",
+        "This folder is empty" to "Esta carpeta está vacía",
+        "Tap + to create a folder" to "Pulsa + para crear una carpeta",
+        "No photo or video folders found" to "No se encontraron carpetas con fotos o vídeos",
+        "Swipe right or tap ☰ to browse your files" to "Desliza a la derecha o pulsa ☰ para explorar tus archivos",
+        "Nothing here" to "Nada por aquí",
+        "Nothing changed in the last 30 days" to "Sin cambios en los últimos 30 días",
+        "No Favourites yet" to "Aún no hay favoritos",
+        "No Favorites yet" to "Aún no hay favoritos",
+        "Tap the heart on any photo or file to save it here" to "Pulsa el corazón en cualquier foto o archivo para guardarlo aquí",
+
+        // File actions & Selection bar
+        "Install" to "Instalar",
+        "Browse contents" to "Explorar contenido",
+        "Open with…" to "Abrir con…",
+        "Show in folder" to "Mostrar en carpeta",
+        "Hide from Gallery" to "Ocultar de la Galería",
+        "Extract to folder" to "Extraer en carpeta",
+        "Extract here" to "Extraer aquí",
+        "Add to Favourites" to "Añadir a Favoritos",
+        "Remove from Favourites" to "Quitar de Favoritos",
+        "Unfavourite" to "Quitar favorito",
+        "Add to Favorites" to "Añadir a Favoritos",
+        "Remove from Favorites" to "Quitar de Favoritos",
+        "Unfavorite" to "Quitar favorito",
+        "Share" to "Compartir",
+        "Print" to "Imprimir",
+        "Copy" to "Copiar",
+        "Move" to "Mover",
+        "Rename" to "Renombrar",
+        "Batch rename" to "Renombrar en lote",
+        "Rename all" to "Renombrar todo",
+        "Move to Safe Vault" to "Mover a la Bóveda segura",
+        "Compress to .zip" to "Comprimir a .zip",
+        "Compress" to "Comprimir",
+        "Create collage" to "Crear collage",
+        "Details" to "Detalles",
+        "Details & EXIF" to "Detalles y EXIF",
+        "Delete file" to "Borrar archivo",
+        "More" to "Más",
+        "Info" to "Info",
+        "Edit" to "Editar",
+        "Play" to "Reproducir",
+
+        // Dialogs & Destination sheet
+        "Move to Trash" to "Mover a la Papelera",
+        "Delete forever" to "Borrar para siempre",
+        "Move to Trash (kept for 30 days so you can restore it), or delete permanently." to
+            "Mover a la Papelera (se conserva 30 días para poder restaurarlo) o borrar permanentemente.",
+        "Enter a base name — files will be named \"name_01\", \"name_02\", keeping their extensions." to
+            "Introduce un nombre base: los archivos se llamarán «nombre_01», «nombre_02», conservando su extensión.",
+        "Password required" to "Contraseña requerida",
+        "Extract" to "Extraer",
+        "Wrong password, try again." to "Contraseña incorrecta, inténtalo de nuevo.",
+        "Calculating…" to "Calculando…",
+        "Contains" to "Contiene",
+        "Modified" to "Modificado",
+        "Location" to "Ubicación",
+        "Access" to "Acceso",
+        "Calculate MD5 & SHA-256" to "Calcular MD5 y SHA-256",
+        "Calculating MD5 & SHA-256…" to "Calculando MD5 y SHA-256…",
+        "Quick folders" to "Carpetas rápidas",
+        "Browse manually (Paste bar)" to "Explorar manualmente (barra Pegar)",
+        "Navigate to any folder and tap Paste" to "Navega a cualquier carpeta y pulsa Pegar",
+        "Working…" to "Procesando…",
+
+        // Settings
+        "Appearance" to "Apariencia",
+        "Language" to "Idioma",
+        "Theme" to "Tema",
+        "System" to "Sistema",
+        "Light" to "Claro",
+        "Dark" to "Oscuro",
+        "Pure black (AMOLED) dark mode" to "Modo oscuro negro puro (AMOLED)",
+        "Uses true black surfaces when dark theme is active" to "Usa fondo negro puro cuando el tema oscuro está activo",
+        "Color palette" to "Paleta de colores",
+        "Wallpaper" to "Fondo de pantalla",
+        "Teal" to "Verde azulado",
+        "Cobalt" to "Cobalto",
+        "Coral" to "Coral",
+        "Violet" to "Violeta",
+        "Amber" to "Ámbar",
+        "Forest" to "Bosque",
+        "Font style" to "Estilo de fuente",
+        "Default" to "Predeterminado",
+        "Serif" to "Serif",
+        "Monospace" to "Monoespaciada",
+        "Text size" to "Tamaño del texto",
+        "Compact" to "Compacto",
+        "Large" to "Grande",
+        "Font color" to "Color de fuente",
+        "High contrast" to "Alto contraste",
+        "Soft" to "Suave",
+        "Warm" to "Cálido",
+        "Cool" to "Frío",
+        "Mint" to "Menta",
+        "Accent" to "Acento",
+        "Auto-hide bottom navigation bar" to "Ocultar barra de navegación inferior",
+        "Hides system navigation buttons after inactivity; swipe up from the bottom edge to show them" to
+            "Oculta los botones de navegación tras un tiempo de inactividad; desliza desde abajo para mostrarlos",
+        "Off" to "Desactivado",
+        "Home & Gallery" to "Inicio y Galería",
+        "Start page on launch" to "Página de inicio al abrir",
+        "Photos & videos only in Gallery" to "Solo fotos y vídeos en la Galería",
+        "When opening a folder from Gallery, show only photos & videos (file tree always shows all files)" to
+            "Al abrir una carpeta desde la Galería, mostrar solo fotos y vídeos (el árbol de archivos siempre muestra todo)",
+        "Show audio/music folders in Gallery" to "Mostrar carpetas de música en la Galería",
+        "Include music album folders containing cover images" to "Incluir carpetas de álbumes de música con carátulas",
+        "Hidden Gallery folders" to "Carpetas ocultas de la Galería",
+        "Unhide" to "Mostrar",
+        "Browsing & Files" to "Exploración y archivos",
+        "Display dotfiles and hidden folders in file browser" to "Mostrar archivos y carpetas ocultos en el explorador",
+        "Default folder view" to "Vista predeterminada de carpetas",
+        "List" to "Lista",
+        "Grid" to "Cuadrícula",
+        "Default grid columns" to "Columnas de cuadrícula predeterminadas",
+        "Delete behavior" to "Comportamiento al borrar",
+        "Ask (Trash or Forever)" to "Preguntar (Papelera o Para siempre)",
+        "Always move to Trash" to "Mover siempre a la Papelera",
+        "Storage & Security" to "Almacenamiento y seguridad",
+        "Thumbnail cache" to "Caché de miniaturas",
+        "Theka 2.0  •  No ads, no trackers, 100% local" to
+            "Theka 2.0  •  Sin anuncios, sin rastreadores, 100 % local",
+
+        // Photo Viewer & Photo Editor
+        "Share without location/EXIF" to "Compartir sin ubicación/EXIF",
+        "Original" to "Original",
+        "Crop" to "Recortar",
+        "Adjust" to "Ajustar",
+        "Filters" to "Filtros",
+        "Cutout" to "Recorte",
+        "Add" to "Añadir",
+        "Distort" to "Distorsionar",
+        "Draw" to "Dibujar",
+        "Text" to "Texto",
+        "Free" to "Libre",
+        "Brightness" to "Brillo",
+        "Contrast" to "Contraste",
+        "Saturation" to "Saturación",
+        "Warmth" to "Calidez",
+        "Vignette" to "Viñeta",
+        "Vivid" to "Vívido",
+        "Crisp" to "Nítido",
+        "Sunset" to "Atardecer",
+        "Emerald" to "Esmeralda",
+        "Vintage" to "Vintage",
+        "Fade" to "Desvanecido",
+        "B&W" to "B/N",
+        "Noir" to "Noir",
+        "Sepia" to "Sepia",
+        "Dramatic" to "Dramático",
+        "Pen" to "Lápiz",
+        "Highlight" to "Subrayador",
+        "Blur" to "Desenfoque",
+        "Erase" to "Borrador",
+        "Hard edge" to "Borde duro",
+        "Soft edge" to "Borde suave",
+        "Size" to "Tamaño",
+        "Freehand" to "Mano alzada",
+        "Straight lines" to "Líneas rectas",
+        "Undo point" to "Deshacer punto",
+        "Close shape" to "Cerrar forma",
+        "Keep inside" to "Conservar interior",
+        "Cut inside" to "Cortar interior",
+        "Blur background" to "Desenfocar fondo",
+        "Trim margins" to "Recortar márgenes",
+        "Redraw" to "Redibujar",
+        "Pinch with 2 fingers to zoom & pan • Drag 1 finger to trace outline" to
+            "Pellizca con 2 dedos para ampliar/mover • Arrastra con 1 dedo para trazar",
+        "Tap corners to draw straight lines • Tap the start dot or Close shape to finish" to
+            "Pulsa esquinas para trazar líneas rectas • Pulsa el punto inicial o Cerrar forma",
+        "Drag near edge to nudge outline in/out • 2 fingers to zoom & pan" to
+            "Arrastra cerca del borde para ajustar • 2 dedos para ampliar y mover",
+        "Add cutout / image" to "Añadir recorte / imagen",
+        "Add cutout or image" to "Añadir recorte o imagen",
+        "Saved cutouts" to "Recortes guardados",
+        "Browse all images…" to "Explorar todas las imágenes…",
+        "Opacity" to "Opacidad",
+        "Place saved cutouts or any image onto this photo" to "Coloca recortes guardados o cualquier imagen sobre esta foto",
+        "Tap an overlay to select • Drag to move • Pinch & twist to resize/rotate" to
+            "Pulsa una capa para seleccionarla • Arrastra para mover • Pellizca/gira para ajustar",
+        "Warp" to "Deformar",
+        "Zoom / Pan" to "Zoom / Mover",
+        "Strength" to "Intensidad",
+        "Add text" to "Añadir texto",
+        "Edit text" to "Editar texto",
+        "Type text…" to "Escribe un texto…",
+        "Clear all" to "Borrar todo",
+        "No box" to "Sin fondo",
+        "Dark pill" to "Fondo oscuro",
+        "Light pill" to "Fondo claro",
+        "Speech ↙" to "Bocadillo ↙",
+        "Speech ↘" to "Bocadillo ↘",
+        "Thought" to "Pensamiento",
+        "Drag text on the photo to move it • Tap text to edit or remove" to
+            "Arrastra el texto para moverlo • Púlsalo para editarlo o quitarlo",
+        "Add captions, labels, or notes anywhere on the photo" to
+            "Añade títulos, etiquetas o bocadillos en cualquier parte de la foto",
+        "Save edited photo" to "Guardar foto editada",
+        "Save transparent cutout" to "Guardar recorte transparente",
+        "Save to Cutouts" to "Guardar en Recortes",
+        "Next to photo" to "Junto a la foto",
+        "Save as copy" to "Guardar como copia",
+        "Overwrite" to "Sobrescribir",
+        "Resize for sharing (max 1920 px)" to "Redimensionar para compartir (máx. 1920 px)",
+        "Discard changes?" to "¿Descartar cambios?",
+        "Your edits haven't been saved." to "Tus cambios no se han guardado.",
+        "Discard" to "Descartar",
+        "Keep editing" to "Seguir editando",
+
+        // Collage
+        "Side by side" to "Lado a lado",
+        "Vertical strip" to "Tira vertical",
+        "Hero + side" to "Principal + lateral",
+        "Gap" to "Espacio",
+        "Corners" to "Esquinas",
+        "Border" to "Borde",
+
+        // Trash
+        "Items are permanently removed after 30 days" to "Los elementos se eliminan definitivamente tras 30 días",
+        "Empty" to "Vaciar",
+        "Trash is empty" to "La Papelera está vacía",
+        "Deleted files moved to Trash stay here for 30 days" to "Los archivos movidos a la Papelera permanecen aquí 30 días",
+        "Restore" to "Restaurar",
+        "Empty Trash?" to "¿Vaciar la Papelera?",
+        "Empty Trash" to "Vaciar Papelera",
+        "This can't be undone." to "Esta acción no se puede deshacer.",
+
+        // Vault
+        "PIN" to "PIN",
+        "Pattern" to "Patrón",
+        "Use fingerprint" to "Usar huella dactilar",
+        "Export encrypted backup" to "Exportar copia cifrada",
+        "Import backup from Downloads" to "Importar copia desde Descargas",
+        "Restore to original folder" to "Restaurar a la carpeta original",
+        "Change unlock method" to "Cambiar método de desbloqueo",
+        "Lock vault" to "Bloquear bóveda",
+
+        // Search, Storage Analyzer, Archive, Docs, Permission
+        "Search all storage & SD cards" to "Buscar en todo el almacenamiento y tarjetas SD",
+        "Scanning storage…" to "Analizando almacenamiento…",
+        "Trash copies" to "Enviar copias a Papelera",
+        "Extract all" to "Extraer todo",
+        "Word count" to "Conteo de palabras",
+        "Save document" to "Guardar documento",
+        "Welcome to Theka" to "Bienvenido a Theka",
+        "Grant access" to "Conceder acceso",
+        "To browse, move, delete and extract files anywhere on your phone and SD card, Theka needs \"All files access\". No ads, no tracking — your files stay on your device." to
+            "Para explorar, mover, borrar y extraer archivos en tu teléfono y tarjeta SD, Theka necesita «Acceso a todos los archivos». Sin anuncios ni rastreo: tus archivos permanecen en tu dispositivo.",
+
+        // ViewModel snackbar messages
+        "Added to Favourites" to "Añadido a Favoritos",
+        "Removed from Favourites" to "Quitado de Favoritos",
+        "Added to Favorites" to "Añadido a Favoritos",
+        "Removed from Favorites" to "Quitado de Favoritos",
+        "Recent files set as home page" to "Archivos recientes establecido como inicio",
+        "Gallery set as home page" to "Galería establecida como inicio",
+        "Trash emptied" to "Papelera vaciada",
+        "Select 2–6 images to create a collage" to "Selecciona entre 2 y 6 imágenes para crear un collage",
+
+        // New photo editor tools
+        "Splash" to "Color",
+        "Shadows" to "Sombras",
+        "Highlights" to "Luces",
+        "Sharpen" to "Nitidez",
+        "Arrow" to "Flecha",
+        "Line" to "Línea",
+        "Box" to "Caja",
+        "Circle" to "Círculo",
+        "Heal" to "Clonar",
+        "Pick source" to "Origen",
+        "Heal brush" to "Pincel",
+        "Tap photo to set source" to "Toca la foto para fijar el origen",
+        "Brush over spot to heal" to "Pasa el dedo para retocar",
+        "Eyedropper" to "Cuentagotas",
+        "Tap or drag to pick colour" to "Toca o arrastra para elegir color",
+        "Tap or drag on the photo to pick a colour" to "Toca o arrastra en la foto para elegir un color",
+        "Tap a colour on the photo to keep it in colour while making the rest B&W" to "Toca un color en la foto para mantenerlo en color y dejar el resto en B/N",
+        "Invert" to "Invertir",
+        "Range" to "Rango",
+        "Resolution" to "Resolución",
+        "Format" to "Formato",
+        "Quality" to "Calidad",
+        "Estimated size" to "Tamaño estimado",
+        "Brush" to "Pincel",
+        "Area" to "Área",
+        "New document" to "Nuevo documento",
+        "Document name" to "Nombre del documento",
+        "Folder" to "Carpeta",
+        "Wi-Fi Transfer" to "Transferencia Wi-Fi",
+        "Send over Wi-Fi" to "Enviar por Wi-Fi",
+        "Stop server" to "Detener servidor",
+        "Address copied" to "Dirección copiada",
+        "Connect to Wi-Fi to share files with your PC or another device." to "Conéctate al Wi-Fi para compartir archivos con tu PC u otro dispositivo.",
+        "Open this address in any browser on the same Wi-Fi" to "Abre esta dirección en cualquier navegador en el mismo Wi-Fi",
+        "Easy address" to "Dirección fácil",
+        "Direct IP (if theka.local doesn't open)" to "IP directa (si theka.local no abre)",
+        "Require 4-digit PIN" to "Pedir PIN de 4 dígitos",
+        "Protects access on shared Wi-Fi" to "Protege el acceso en redes Wi-Fi compartidas",
+        "New PIN" to "Nuevo PIN",
+        "No files queued for download (upload-only)" to "Sin archivos para descargar (solo subida)",
+        "Sharing" to "Compartiendo",
+        "file" to "archivo",
+        "files" to "archivos",
+        "Save uploads to" to "Guardar subidas en",
+        "Activity" to "Actividad",
+        "Change" to "Cambiar",
+        "Choose upload folder" to "Elegir carpeta de destino",
+        "Use this folder" to "Usar esta carpeta",
+        "No subfolders" to "Sin subcarpetas",
+        "Incoming file" to "Archivo entrante",
+        "Accept" to "Aceptar",
+        "Decline" to "Rechazar",
+        "FTP Server" to "Servidor FTP",
+        "FTP" to "FTP",
+        "Wi-Fi" to "Wi-Fi",
+        "Connect to Wi-Fi to mount your phone over FTP." to "Conéctate al Wi-Fi para montar tu teléfono por FTP.",
+        "FTP Server active" to "Servidor FTP activo",
+        "connected" to "conectado(s)",
+        "Open in your PC file manager or FileZilla" to "Ábrelo en el gestor de archivos del PC o en FileZilla",
+        "Root folder" to "Carpeta raíz",
+        "Require login" to "Pedir inicio de sesión",
+        "Username & password required" to "Se requiere usuario y contraseña",
+        "Anonymous login allowed" to "Acceso anónimo permitido",
+        "User" to "Usuario",
+        "New password" to "Nueva contraseña",
+        "Read-only mode" to "Modo solo lectura",
+        "Prevent PC from modifying or deleting files" to "Evita que el PC modifique o borre archivos",
+        "Choose FTP root folder" to "Elegir carpeta raíz FTP",
+        "Storage & quick folders" to "Almacenamiento y carpetas rápidas",
+    )
+}
+
+@Composable
+fun t(en: String): String {
+    val loc = LocalConfiguration.current.locales.get(0)
+    return I18n.tr(I18n.isSpanish(loc), en)
+}

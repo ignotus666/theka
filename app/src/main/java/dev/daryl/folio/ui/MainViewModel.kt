@@ -1,0 +1,1412 @@
+package dev.daryl.folio.ui
+
+import android.app.Application
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.daryl.folio.data.AccentPalette
+import dev.daryl.folio.data.AppLanguage
+import dev.daryl.folio.data.Archives
+import dev.daryl.folio.data.DeleteBehavior
+import dev.daryl.folio.data.DocumentParser
+import dev.daryl.folio.data.FileCategory
+import dev.daryl.folio.data.FileItem
+import dev.daryl.folio.data.FileOperations
+import dev.daryl.folio.data.FontChoice
+import dev.daryl.folio.data.FontColorChoice
+import dev.daryl.folio.data.FontScaleOption
+import dev.daryl.folio.data.HomeSortBy
+import dev.daryl.folio.data.HomeSortOrder
+import dev.daryl.folio.data.HomeTab
+import dev.daryl.folio.data.LocalThumbnailFetcher
+import dev.daryl.folio.data.MediaFilter
+import dev.daryl.folio.data.MediaFolder
+import dev.daryl.folio.data.MediaQueries
+import dev.daryl.folio.data.NaturalOrder
+import dev.daryl.folio.data.NavBarAutoHide
+import dev.daryl.folio.data.PasswordRequiredException
+import dev.daryl.folio.data.PhotoEditState
+import dev.daryl.folio.data.PhotoEditorEngine
+import dev.daryl.folio.data.Settings
+import dev.daryl.folio.data.SortOrder
+import dev.daryl.folio.data.StorageVolumeInfo
+import dev.daryl.folio.data.StorageVolumes
+import dev.daryl.folio.data.ThemeMode
+import dev.daryl.folio.data.TrashEntry
+import dev.daryl.folio.data.TrashManager
+import dev.daryl.folio.data.VaultAuthType
+import dev.daryl.folio.data.VaultEntry
+import dev.daryl.folio.data.VaultManager
+import dev.daryl.folio.data.ViewMode
+import dev.daryl.folio.data.WrongPasswordException
+import dev.daryl.folio.data.sortedWith
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed interface Screen {
+    data object Gallery : Screen
+    data class Browser(val root: File, val rootName: String, val dir: File, val galleryMode: Boolean = false) : Screen
+    data class Media(val filter: MediaFilter, val recent: Boolean) : Screen
+    data class PhotoViewer(val photos: List<FileItem>, val initialIndex: Int) : Screen
+    data class PhotoEditor(val item: FileItem, val viewerIndex: Int) : Screen
+    data class Collage(val items: List<FileItem>) : Screen
+    data object Vault : Screen
+    data object GlobalSearch : Screen
+    data object Trash : Screen
+    data object StorageAnalyzer : Screen
+    data object Settings : Screen
+    data class ArchiveBrowser(val archive: File) : Screen
+    data class TextViewer(val item: FileItem, val startEditing: Boolean = false) : Screen
+    data class PdfViewer(val item: FileItem) : Screen
+    data class DocumentViewer(val item: FileItem, val startEditing: Boolean = false) : Screen
+    data class WifiTransfer(val files: List<File>, val uploadDir: File) : Screen
+    data class FtpServer(val rootDir: File) : Screen
+}
+
+data class OperationState(val title: String, val detail: String = "", val progress: Float? = null)
+data class Clipboard(val files: List<File>, val move: Boolean)
+data class PasswordPrompt(val archive: File, val toFolder: Boolean, val wrongPassword: Boolean)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val settings = Settings(app)
+    private val vault = VaultManager(app)
+    private val trash = TrashManager(app)
+    private val context get() = getApplication<Application>()
+
+    // ---- global ---------------------------------------------------------------------------
+    var hasPermission by mutableStateOf(false)
+        private set
+    var homeTab by mutableStateOf(settings.homeTab)
+        private set
+    val stack = mutableStateListOf<Screen>(rootScreenFor(settings.homeTab))
+    val screen: Screen get() = stack.last()
+    val isAtHome: Boolean get() = stack.size == 1
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    private val _operation = MutableStateFlow<OperationState?>(null)
+    val operation = _operation.asStateFlow()
+    private var operationJob: Job? = null
+
+    var clipboard by mutableStateOf<Clipboard?>(null)
+        private set
+    var passwordPrompt by mutableStateOf<PasswordPrompt?>(null)
+        private set
+
+    var showHidden by mutableStateOf(settings.showHidden)
+        private set
+    var viewMode by mutableStateOf(settings.viewMode)
+        private set
+    var gridColumns by mutableStateOf(settings.gridColumns)
+        private set
+    var folderColumnsOverrides by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+    var recentSectionColumns by mutableStateOf(
+        mapOf(
+            "Today" to settings.recentSectionColumns("Today"),
+            "Yesterday" to settings.recentSectionColumns("Yesterday"),
+            "This week" to settings.recentSectionColumns("This week"),
+            "Earlier" to settings.recentSectionColumns("Earlier"),
+        )
+    )
+        private set
+    var galleryColumns by mutableStateOf(settings.galleryColumns)
+        private set
+    var themeMode by mutableStateOf(settings.themeMode)
+        private set
+    var amoledBlack by mutableStateOf(settings.amoledBlack)
+        private set
+    var accentPalette by mutableStateOf(settings.accentPalette)
+        private set
+    var fontChoice by mutableStateOf(settings.fontChoice)
+        private set
+    var fontScale by mutableStateOf(settings.fontScale)
+        private set
+    var fontColor by mutableStateOf(settings.fontColor)
+        private set
+    var deleteBehavior by mutableStateOf(settings.deleteBehavior)
+        private set
+    var navBarAutoHide by mutableStateOf(settings.navBarAutoHide)
+        private set
+    var appLanguage by mutableStateOf(settings.appLanguage)
+        private set
+    var galleryViewMode by mutableStateOf(settings.galleryViewMode)
+        private set
+    var recentViewMode by mutableStateOf(settings.recentViewMode)
+        private set
+    var sortOrder by mutableStateOf(settings.sortOrder)
+        private set
+    var homeSortOrder by mutableStateOf(settings.homeSortOrder)
+        private set
+    var galleryMediaOnly by mutableStateOf(settings.galleryMediaOnly)
+        private set
+    var showAudioFolders by mutableStateOf(settings.showAudioFolders)
+        private set
+    var pinnedFolders by mutableStateOf(settings.pinnedFolders)
+        private set
+    var hiddenGalleryFolders by mutableStateOf(settings.hiddenGalleryFolders)
+        private set
+    var favorites by mutableStateOf(settings.favorites)
+        private set
+    var recentDestinations by mutableStateOf(settings.recentDestinations)
+        private set
+    var lastPillDirection by mutableStateOf(0)
+        private set
+    var trashEntries by mutableStateOf<List<TrashEntry>>(emptyList())
+        private set
+
+    // ---- photo editor (survives orientation / configuration changes) ---------------------
+    var editorEditState by mutableStateOf(PhotoEditState())
+        private set
+    var editorTabName by mutableStateOf("CROP")
+        private set
+    var editorUndoStack by mutableStateOf<List<PhotoEditState>>(emptyList())
+        private set
+    var editorRedoStack by mutableStateOf<List<PhotoEditState>>(emptyList())
+        private set
+
+    // ---- home -----------------------------------------------------------------------------
+    var volumes by mutableStateOf<List<StorageVolumeInfo>>(emptyList())
+        private set
+    private var rawMediaFolders by mutableStateOf<List<MediaFolder>>(emptyList())
+    var homeLoading by mutableStateOf(false)
+        private set
+
+    val mediaFolders: List<MediaFolder>
+        get() {
+            val cmp: Comparator<MediaFolder> = when (homeSortOrder.by) {
+                HomeSortBy.DATE -> compareBy<MediaFolder> { it.lastModified }.thenBy(NaturalOrder) { it.name }
+                HomeSortBy.NAME -> compareBy(NaturalOrder) { it.name }
+                HomeSortBy.COUNT -> compareBy<MediaFolder> { it.count }.thenBy(NaturalOrder) { it.name }
+            }
+            return rawMediaFolders.sortedWith(if (homeSortOrder.ascending) cmp else cmp.reversed())
+        }
+
+    // ---- browser --------------------------------------------------------------------------
+    var currentDir by mutableStateOf<File?>(null)
+        private set
+    private var rawItems by mutableStateOf<List<FileItem>>(emptyList())
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var query by mutableStateOf("")
+    var searchActive by mutableStateOf(false)
+    var selection by mutableStateOf<Set<File>>(emptySet())
+        private set
+    private val scrollPositions = mutableMapOf<String, Int>()
+    private var loadJob: Job? = null
+
+    val items: List<FileItem>
+        get() {
+            val q = query.trim()
+            val inGalleryMode = (screen as? Screen.Browser)?.galleryMode == true
+            val byType = if (inGalleryMode && galleryMediaOnly) {
+                rawItems.filter {
+                    it.isDirectory || it.category == FileCategory.IMAGE || it.category == FileCategory.VIDEO
+                }
+            } else rawItems
+            val filtered = if (q.isEmpty()) byType else byType.filter { it.name.contains(q, ignoreCase = true) }
+            return filtered.sortedWith(sortOrder)
+        }
+
+    // ---- media / recent -------------------------------------------------------------------
+    var mediaItems by mutableStateOf<List<FileItem>>(emptyList())
+        private set
+    var mediaCache by mutableStateOf<Map<String, List<FileItem>>>(emptyMap())
+        private set
+    var mediaLoading by mutableStateOf(false)
+        private set
+
+    // ---- safe vault -----------------------------------------------------------------------
+    var vaultConfigured by mutableStateOf(vault.isConfigured)
+        private set
+    var vaultAuthType by mutableStateOf(vault.authType)
+        private set
+    var vaultBiometricEnabled by mutableStateOf(vault.biometricEnabled)
+        private set
+    var vaultUnlocked by mutableStateOf(false)
+        private set
+    var vaultEntries by mutableStateOf<List<VaultEntry>>(emptyList())
+        private set
+    private var pendingVaultFiles: List<File>? = null
+    private var externalVaultOpen = false
+
+    fun vaultLockoutRemainingMs(): Long = vault.lockoutRemainingMs
+
+    // =======================================================================================
+
+    fun onPermissionChecked(granted: Boolean) {
+        val changed = granted != hasPermission
+        hasPermission = granted
+        if (granted) {
+            refreshHome()
+            if (changed && screen is Screen.Media) {
+                val s = screen as Screen.Media
+                loadMedia(s.filter, s.recent)
+            } else if (!changed) {
+                reloadCurrent()
+            }
+        }
+    }
+
+    fun refreshHome() {
+        viewModelScope.launch {
+            homeLoading = true
+            volumes = withContext(Dispatchers.IO) { StorageVolumes.list(context) }
+            rawMediaFolders = withContext(Dispatchers.IO) {
+                runCatching {
+                    MediaQueries.queryMediaFolders(
+                        context,
+                        showHidden = showHidden,
+                        includeAudioFolders = showAudioFolders,
+                        hiddenFolders = hiddenGalleryFolders,
+                    )
+                }.getOrDefault(emptyList())
+            }
+            homeLoading = false
+        }
+    }
+
+    // ---- navigation -----------------------------------------------------------------------
+
+    fun openVolume(volume: StorageVolumeInfo) = openFolder(volume.root, volume)
+
+    /** Opens [dir] in the browser, rooted at the volume containing it, pushing onto the history stack. */
+    fun openFolder(dir: File, volume: StorageVolumeInfo? = null, galleryMode: Boolean = false) {
+        val vol = volume ?: StorageVolumes.volumeFor(dir, volumes)
+        val root = vol?.root ?: Environment.getExternalStorageDirectory()
+        val browser = Screen.Browser(root, vol?.name ?: "Storage", dir, galleryMode = galleryMode)
+        if (screen != browser) stack += browser
+        loadFolderState(dir)
+    }
+
+    fun openStandardFolder(type: String) {
+        openFolder(Environment.getExternalStoragePublicDirectory(type))
+    }
+
+    fun showInFolder(file: File) {
+        val parent = file.parentFile ?: return
+        openFolder(parent)
+        selection = setOf(file)
+    }
+
+    fun openGallery() {
+        if (screen is Screen.Gallery) return
+        stack += Screen.Gallery
+        refreshHome()
+    }
+
+    fun openGlobalSearch() {
+        if (screen is Screen.GlobalSearch) return
+        stack += Screen.GlobalSearch
+    }
+
+    fun openTrash() {
+        if (screen is Screen.Trash) return
+        stack += Screen.Trash
+        refreshTrash()
+    }
+
+    fun openStorageAnalyzer() {
+        if (screen is Screen.StorageAnalyzer) return
+        stack += Screen.StorageAnalyzer
+    }
+
+    fun openSettings() {
+        if (screen is Screen.Settings) return
+        stack += Screen.Settings
+    }
+
+    fun openWifiTransfer(files: List<File> = emptyList(), uploadDir: File? = null) {
+        selection = emptySet()
+        val saved = settings.wifiUploadDir?.let { File(it) }?.takeIf { it.isDirectory && it.canWrite() }
+        val dest = saved
+            ?: uploadDir
+            ?: currentDir
+            ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val cur = screen
+        if (cur is Screen.WifiTransfer) {
+            val merged = (cur.files + files).distinctBy { it.absolutePath }
+            stack[stack.lastIndex] = Screen.WifiTransfer(merged, dest)
+        } else {
+            stack += Screen.WifiTransfer(files, dest)
+        }
+    }
+
+    fun setWifiUploadDir(dir: File) {
+        settings.wifiUploadDir = dir.absolutePath
+    }
+
+    fun openFtpServer() {
+        selection = emptySet()
+        val saved = settings.ftpRootDir?.let { File(it) }?.takeIf { it.isDirectory && it.canRead() }
+        val root = saved ?: Environment.getExternalStorageDirectory()
+        if (screen !is Screen.FtpServer) {
+            stack += Screen.FtpServer(root)
+        }
+    }
+
+    fun setFtpRootDir(dir: File) {
+        settings.ftpRootDir = dir.absolutePath
+    }
+
+    fun openArchiveBrowser(archive: File) {
+        stack += Screen.ArchiveBrowser(archive)
+    }
+
+    fun openTextViewer(item: FileItem) {
+        stack += Screen.TextViewer(item)
+    }
+
+    fun openPdfViewer(item: FileItem) {
+        stack += Screen.PdfViewer(item)
+    }
+
+    fun openDocumentViewer(item: FileItem) {
+        stack += Screen.DocumentViewer(item)
+    }
+
+    fun refreshTrash() {
+        viewModelScope.launch {
+            trashEntries = withContext(Dispatchers.IO) { trash.listEntries() }
+        }
+    }
+
+    fun moveToTrash(files: List<File>) {
+        selection = emptySet()
+        runOperation("Moving to Trash") { progress ->
+            val count = trash.moveToTrash(files, progress)
+            scan(files)
+            refreshTrash()
+            if (count == 1) "Moved \"${files[0].name}\" to Trash" else "Moved $count items to Trash"
+        }
+    }
+
+    fun restoreFromTrash(entries: List<TrashEntry>) {
+        runOperation("Restoring from Trash") { progress ->
+            val restored = trash.restore(entries, progress)
+            scan(restored)
+            refreshTrash()
+            if (restored.size == 1) "Restored \"${restored[0].name}\"" else "Restored ${restored.size} items"
+        }
+    }
+
+    fun deleteFromTrashPermanently(entries: List<TrashEntry>) {
+        runOperation("Deleting permanently") { _ ->
+            trash.deletePermanently(entries)
+            refreshTrash()
+            if (entries.size == 1) "Permanently deleted \"${entries[0].name}\"" else "Permanently deleted ${entries.size} items"
+        }
+    }
+
+    fun emptyTrash() {
+        runOperation("Emptying Trash") { _ ->
+            trash.emptyTrash()
+            refreshTrash()
+            "Trash emptied"
+        }
+    }
+
+    fun extractSingleFromArchive(archive: File, entryPath: String) {
+        val destDir = archive.parentFile ?: return
+        runOperation("Extracting file") { _ ->
+            val out = Archives.extractEntry(archive, entryPath, destDir)
+            scan(listOf(out))
+            "Extracted \"${out.name}\""
+        }
+    }
+
+    fun saveTextFile(file: File, text: String) {
+        runOperation("Saving file") { _ ->
+            file.writeText(text, Charsets.UTF_8)
+            "Saved \"${file.name}\""
+        }
+    }
+
+    fun saveEditedDocument(file: File, text: String, overwrite: Boolean) {
+        runOperation("Saving document") { _ ->
+            val saved = DocumentParser.saveEdited(file, text, overwrite)
+            scan(listOf(saved))
+            if (overwrite) "Saved \"${saved.name}\"" else "Saved copy \"${saved.name}\""
+        }
+    }
+
+    fun batchRename(files: List<File>, prefix: String) {
+        selection = emptySet()
+        runOperation("Batch renaming") { _ ->
+            val renamed = FileOperations.batchRename(files, prefix)
+            scan(files + renamed)
+            "Renamed ${renamed.size} items"
+        }
+    }
+
+    fun togglePinFolder(path: String) {
+        val current = pinnedFolders
+        val updated = if (path in current) current - path else current + path
+        pinnedFolders = updated
+        settings.pinnedFolders = updated
+        message(if (path in updated) "Pinned to drawer" else "Unpinned from drawer")
+    }
+
+    fun hideFolderFromGallery(folder: File) {
+        val updated = hiddenGalleryFolders + folder.absolutePath
+        hiddenGalleryFolders = updated
+        settings.hiddenGalleryFolders = updated
+        refreshHome()
+        message("Hidden \"${folder.name}\" from Gallery")
+    }
+
+    fun unhideGalleryFolder(path: String) {
+        val updated = hiddenGalleryFolders - path
+        hiddenGalleryFolders = updated
+        settings.hiddenGalleryFolders = updated
+        refreshHome()
+        message("Folder restored to Gallery")
+    }
+
+    fun unhideAllGalleryFolders() {
+        hiddenGalleryFolders = emptySet()
+        settings.hiddenGalleryFolders = emptySet()
+        refreshHome()
+        message("Restored all hidden Gallery folders")
+    }
+
+    fun updateThemeMode(mode: ThemeMode) {
+        themeMode = mode
+        settings.themeMode = mode
+    }
+
+    fun updateAccentPalette(palette: AccentPalette) {
+        accentPalette = palette
+        settings.accentPalette = palette
+    }
+
+    fun updateFontChoice(choice: FontChoice) {
+        fontChoice = choice
+        settings.fontChoice = choice
+    }
+
+    fun updateFontScale(scale: FontScaleOption) {
+        fontScale = scale
+        settings.fontScale = scale
+    }
+
+    fun updateDeleteBehavior(behavior: DeleteBehavior) {
+        deleteBehavior = behavior
+        settings.deleteBehavior = behavior
+    }
+
+    fun clearThumbnailCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            LocalThumbnailFetcher.thumbCacheDir(context).listFiles()?.forEach { it.delete() }
+        }
+        message("Thumbnail cache cleared")
+    }
+
+    fun gridColumnsFor(dir: File): Int =
+        folderColumnsOverrides[dir.absolutePath] ?: settings.folderGridColumns(dir.absolutePath)
+
+    fun updateFolderGridColumns(dir: File, cols: Int) {
+        val clamped = cols.coerceIn(2, 4)
+        settings.setFolderGridColumns(dir.absolutePath, clamped)
+        folderColumnsOverrides = folderColumnsOverrides + (dir.absolutePath to clamped)
+    }
+
+    fun recentColumnsFor(section: String): Int =
+        recentSectionColumns[section] ?: settings.recentSectionColumns(section)
+
+    fun updateRecentSectionColumns(section: String, cols: Int) {
+        val clamped = cols.coerceIn(2, 4)
+        if (recentColumnsFor(section) != clamped) {
+            settings.setRecentSectionColumns(section, clamped)
+            recentSectionColumns = recentSectionColumns + (section to clamped)
+        }
+    }
+
+    fun updateGridColumns(cols: Int) {
+        val clamped = cols.coerceIn(2, 4)
+        if (clamped != gridColumns) {
+            gridColumns = clamped
+            settings.gridColumns = clamped
+        }
+    }
+
+    fun updateGalleryColumns(cols: Int) {
+        val clamped = cols.coerceIn(2, 4)
+        if (clamped != galleryColumns) {
+            galleryColumns = clamped
+            settings.galleryColumns = clamped
+        }
+    }
+
+    fun toggleAmoledBlack() {
+        amoledBlack = !amoledBlack
+        settings.amoledBlack = amoledBlack
+    }
+
+    fun updateNavBarAutoHide(option: NavBarAutoHide) {
+        navBarAutoHide = option
+        settings.navBarAutoHide = option
+    }
+
+    fun updateAppLanguage(lang: AppLanguage) {
+        appLanguage = lang
+        settings.appLanguage = lang
+    }
+
+    fun updateFontColor(choice: FontColorChoice) {
+        fontColor = choice
+        settings.fontColor = choice
+    }
+
+    fun decodeVaultThumbnail(entry: VaultEntry) = vault.decodeVaultThumbnail(entry)
+
+    fun exportVaultBackup(password: String) {
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val target = FileOperations.uniqueTarget(downloads, "Theka_Vault_Backup.zip")
+        runOperation("Exporting AES-256 zip backup") { progress ->
+            val count = vault.exportBackup(target, password, progress)
+            scan(listOf(target))
+            "Exported $count file(s) to Downloads/${target.name}"
+        }
+    }
+
+    fun importVaultBackupFromDownloads(password: String) {
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val latest = downloads.listFiles()
+            ?.filter {
+                it.isFile && (
+                    (it.name.startsWith("Theka_Vault_Backup", ignoreCase = true) && it.name.endsWith(".zip", ignoreCase = true)) ||
+                    (it.name.startsWith("Cabinet_Vault_Backup", ignoreCase = true) && it.name.endsWith(".zip", ignoreCase = true)) ||
+                        it.name.endsWith(".cbvault", ignoreCase = true)
+                    )
+            }
+            ?.maxByOrNull { it.lastModified() }
+        if (latest == null) {
+            message("No Theka_Vault_Backup.zip found in Downloads")
+            return
+        }
+        runOperation("Importing vault backup") { progress ->
+            val count = vault.importBackup(latest, password, progress)
+            refreshVaultEntries()
+            "Imported $count file(s) from ${latest.name}"
+        }
+    }
+
+    fun openVault() {
+        if (screen is Screen.Vault) return
+        vaultConfigured = vault.isConfigured
+        vaultAuthType = vault.authType
+        vaultBiometricEnabled = vault.biometricEnabled
+        vaultUnlocked = false
+        stack += Screen.Vault
+    }
+
+    fun configureVault(type: VaultAuthType, secret: String, enableBiometric: Boolean) {
+        vault.configureAuth(type, secret, enableBiometric)
+        vaultConfigured = true
+        vaultAuthType = type
+        vaultBiometricEnabled = vault.biometricEnabled
+        vaultUnlocked = true
+        refreshVaultEntries()
+        val pending = pendingVaultFiles
+        pendingVaultFiles = null
+        if (!pending.isNullOrEmpty()) {
+            moveToVault(pending)
+        }
+    }
+
+    fun verifyVaultSecret(secret: String): Boolean {
+        val ok = vault.verify(secret)
+        if (ok) {
+            vaultUnlocked = true
+            refreshVaultEntries()
+        }
+        return ok
+    }
+
+    fun unlockVaultWithBiometric() {
+        vault.resetLockout()
+        vaultUnlocked = true
+        refreshVaultEntries()
+    }
+
+    fun lockVault(keepSessionForExternal: Boolean = false) {
+        vaultUnlocked = false
+        vaultEntries = emptyList()
+        if (!keepSessionForExternal) {
+            externalVaultOpen = false
+            viewModelScope.launch(Dispatchers.IO) { vault.clearTempSession() }
+        }
+    }
+
+    fun onActivityStopped() {
+        if (screen is Screen.Vault) {
+            lockVault(keepSessionForExternal = externalVaultOpen)
+        }
+    }
+
+    fun onActivityResumed() {
+        if (externalVaultOpen) {
+            externalVaultOpen = false
+            viewModelScope.launch(Dispatchers.IO) { vault.clearTempSession() }
+        }
+    }
+
+    private fun refreshVaultEntries() {
+        viewModelScope.launch {
+            vaultEntries = withContext(Dispatchers.IO) { vault.listEntries() }
+        }
+    }
+
+    fun moveToVault(files: List<File>) {
+        if (!vault.isConfigured) {
+            pendingVaultFiles = files
+            selection = emptySet()
+            openVault()
+            message("Set up your Safe Vault lock first")
+            return
+        }
+        selection = emptySet()
+        runOperation("Moving to Safe Vault") { progress ->
+            val count = vault.moveToVault(files, progress)
+            scan(files)
+            if (vaultUnlocked) refreshVaultEntries()
+            if (count == 1) "Moved 1 file to Safe Vault" else "Moved $count files to Safe Vault"
+        }
+    }
+
+    fun restoreFromVault(entries: List<VaultEntry>) {
+        runOperation("Restoring from Safe Vault") { progress ->
+            val restored = vault.restore(entries, progress)
+            scan(restored)
+            refreshVaultEntries()
+            if (restored.size == 1) "Restored \"${restored[0].name}\"" else "Restored ${restored.size} files"
+        }
+    }
+
+    fun deleteFromVault(entries: List<VaultEntry>) {
+        runOperation("Deleting from Safe Vault") { _ ->
+            vault.delete(entries)
+            refreshVaultEntries()
+            if (entries.size == 1) "Deleted \"${entries[0].name}\"" else "Deleted ${entries.size} files"
+        }
+    }
+
+    fun openVaultEntry(entry: VaultEntry) {
+        viewModelScope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { vault.decryptToSession(entry) } }
+            val file = result.getOrNull()
+            if (file == null) {
+                val reason = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+                message("Couldn't open \"${entry.name}\"" + if (reason != null) " ($reason)" else "")
+                return@launch
+            }
+            val item = FileItem.from(file, countChildren = false).copy(name = entry.name)
+            when {
+                entry.category == FileCategory.IMAGE -> stack += Screen.PhotoViewer(listOf(item), 0)
+                entry.category == FileCategory.PDF -> stack += Screen.PdfViewer(item)
+                DocumentParser.isSupported(file) -> stack += Screen.DocumentViewer(item)
+                entry.category == FileCategory.TEXT || entry.category == FileCategory.CODE -> stack += Screen.TextViewer(item)
+                else -> {
+                    externalVaultOpen = true
+                    FileIntents.open(context, file)
+                }
+            }
+        }
+    }
+
+    fun pillIndexFor(s: Screen): Int = when (s) {
+        Screen.Gallery -> 0
+        is Screen.Media -> if (s.recent) {
+            -1
+        } else when (s.filter) {
+            MediaFilter.FAVORITES -> 1
+            MediaFilter.IMAGES -> 2
+            MediaFilter.VIDEOS -> 3
+            MediaFilter.AUDIO -> 4
+            MediaFilter.DOCUMENTS -> 5
+            MediaFilter.ARCHIVES -> 6
+            MediaFilter.APKS -> 7
+            else -> -1
+        }
+        else -> -1
+    }
+
+    /**
+     * Swipes sideways through the pills that belong to the CURRENT mode only:
+     * - In Recent mode: rotates through Recent's filter chips (Photos & Videos, Images, All, Videos, Audio, Documents, Archives, APKs).
+     * - In Gallery / category mode: rotates through Gallery -> Favourites -> Images -> Videos -> Audio -> Docs -> Archives -> APKs
+     *   (never jumping into Recent unexpectedly; Recent is entered only by tapping its pill).
+     */
+    fun swipePill(delta: Int): Boolean {
+        val current = screen
+        if (current is Screen.Media && current.recent) {
+            val recentFilters = MediaFilter.entries.filter { it != MediaFilter.FAVORITES }
+            val curIdx = recentFilters.indexOf(current.filter)
+            if (curIdx < 0) return false
+            val targetIdx = curIdx + delta
+            if (targetIdx !in recentFilters.indices) return false
+            lastPillDirection = delta
+            setMediaFilter(recentFilters[targetIdx])
+            return true
+        }
+
+        val cur = pillIndexFor(current)
+        if (cur < 0) return false
+        val galleryTargets = listOf(
+            Screen.Gallery,
+            Screen.Media(MediaFilter.FAVORITES, recent = false),
+            Screen.Media(MediaFilter.IMAGES, recent = false),
+            Screen.Media(MediaFilter.VIDEOS, recent = false),
+            Screen.Media(MediaFilter.AUDIO, recent = false),
+            Screen.Media(MediaFilter.DOCUMENTS, recent = false),
+            Screen.Media(MediaFilter.ARCHIVES, recent = false),
+            Screen.Media(MediaFilter.APKS, recent = false),
+        )
+        val targetIdx = cur + delta
+        if (targetIdx !in galleryTargets.indices) return false
+        val next = galleryTargets[targetIdx]
+        lastPillDirection = delta
+        selection = emptySet()
+        when (next) {
+            Screen.Gallery -> {
+                if (stack.firstOrNull() == Screen.Gallery) {
+                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                } else {
+                    if (screen is Screen.Media && !isAtHome) stack[stack.lastIndex] = next
+                    else stack += next
+                }
+                refreshHome()
+            }
+            is Screen.Media -> {
+                if (screen is Screen.Media && !isAtHome) {
+                    stack[stack.lastIndex] = next
+                } else {
+                    stack += next
+                }
+                loadMedia(next.filter, next.recent)
+            }
+            else -> Unit
+        }
+        return true
+    }
+
+    fun openMedia(filter: MediaFilter, recent: Boolean) {
+        val target = Screen.Media(filter, recent)
+        if (screen == target) return
+        val fromIdx = pillIndexFor(screen)
+        val toIdx = pillIndexFor(target)
+        lastPillDirection = if (fromIdx >= 0 && toIdx >= 0) (if (toIdx > fromIdx) 1 else -1) else 0
+        selection = emptySet()
+        if (screen is Screen.Media && !isAtHome) {
+            stack[stack.lastIndex] = target
+        } else {
+            stack += target
+        }
+        loadMedia(filter, recent)
+    }
+
+    fun chooseHomeTab(tab: HomeTab) {
+        homeTab = tab
+        settings.homeTab = tab
+        val root = rootScreenFor(tab)
+        stack.clear()
+        stack += root
+        selection = emptySet()
+        when (root) {
+            Screen.Gallery -> refreshHome()
+            is Screen.Media -> loadMedia(root.filter, root.recent)
+            else -> Unit
+        }
+        message(if (tab == HomeTab.RECENT) "Recent files set as home page" else "Gallery set as home page")
+    }
+
+    private fun rootScreenFor(tab: HomeTab): Screen = when (tab) {
+        HomeTab.GALLERY -> Screen.Gallery
+        HomeTab.RECENT -> Screen.Media(MediaFilter.MEDIA, recent = true)
+    }
+
+    fun openPhoto(item: FileItem) {
+        val source = when (screen) {
+            is Screen.Browser -> items
+            is Screen.Media -> mediaItems
+            else -> listOf(item)
+        }
+        val media = source.filter { it.category == FileCategory.IMAGE || it.category == FileCategory.VIDEO }
+        val list = if (media.any { it.path == item.path }) media else listOf(item)
+        val index = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+        stack += Screen.PhotoViewer(list, index)
+    }
+
+    fun openPhotoEditor(item: FileItem, viewerIndex: Int) {
+        editorEditState = PhotoEditState()
+        editorTabName = "CROP"
+        editorUndoStack = emptyList()
+        editorRedoStack = emptyList()
+        stack += Screen.PhotoEditor(item, viewerIndex)
+    }
+
+    fun updateEditorState(state: PhotoEditState) {
+        editorEditState = state
+    }
+
+    fun updateEditorTab(tabName: String) {
+        editorTabName = tabName
+    }
+
+    fun updateEditorHistory(undo: List<PhotoEditState>, redo: List<PhotoEditState>) {
+        editorUndoStack = undo
+        editorRedoStack = redo
+    }
+
+    fun isFavorite(file: File): Boolean = file.absolutePath in favorites
+
+    fun toggleFavorite(file: File) {
+        val path = file.absolutePath
+        val next = if (path in favorites) favorites - path else favorites + path
+        favorites = next
+        settings.favorites = next
+        message(if (path in next) "Added to Favourites" else "Removed from Favourites")
+        val s = screen as? Screen.Media
+        if (s != null && s.filter == MediaFilter.FAVORITES) {
+            loadMedia(MediaFilter.FAVORITES, recent = false)
+        }
+    }
+
+    fun toggleFavorites(files: List<File>) {
+        if (files.isEmpty()) return
+        val allFav = files.all { it.absolutePath in favorites }
+        val next = if (allFav) favorites - files.map { it.absolutePath }.toSet()
+        else favorites + files.map { it.absolutePath }
+        favorites = next
+        settings.favorites = next
+        selection = emptySet()
+        message(if (allFav) "Removed ${files.size} from Favourites" else "Added ${files.size} to Favourites")
+        val s = screen as? Screen.Media
+        if (s != null && s.filter == MediaFilter.FAVORITES) {
+            loadMedia(MediaFilter.FAVORITES, recent = false)
+        }
+    }
+
+    fun recordRecentDestination(dir: File) {
+        val path = dir.absolutePath
+        val next = (listOf(path) + recentDestinations.filterNot { it == path }).take(5)
+        recentDestinations = next
+        settings.recentDestinations = next
+    }
+
+    fun copyOrMoveTo(files: List<File>, destDir: File, move: Boolean) {
+        if (files.isEmpty()) return
+        selection = emptySet()
+        clipboard = null
+        recordRecentDestination(destDir)
+        runOperation(if (move) "Moving to ${destDir.name}" else "Copying to ${destDir.name}") { progress ->
+            val created = FileOperations.transfer(files, destDir, move, progress)
+            scan(if (move) files + created else created)
+            "${if (move) "Moved" else "Copied"} ${created.size} item(s) to ${destDir.name}"
+        }
+    }
+
+    fun openCollage(items: List<FileItem>) {
+        val images = items.filter { it.category == FileCategory.IMAGE }.take(6)
+        if (images.size < 2) {
+            message("Select 2–6 images to create a collage")
+            return
+        }
+        selection = emptySet()
+        stack += Screen.Collage(images)
+    }
+
+    fun saveCollageBitmap(bitmap: android.graphics.Bitmap, destDir: File) {
+        runOperation("Saving collage") { _ ->
+            destDir.mkdirs()
+            val target = FileOperations.uniqueTarget(destDir, "Collage_${System.currentTimeMillis() % 100000}.jpg")
+            target.outputStream().use { os ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, os)
+            }
+            scan(listOf(target))
+            withContext(Dispatchers.Main) {
+                if (screen is Screen.Collage) stack.removeAt(stack.lastIndex)
+            }
+            "Saved collage to ${destDir.name}/${target.name}"
+        }
+    }
+
+    fun deletePhotoFromViewer(item: FileItem, permanent: Boolean = false) {
+        runOperation(if (permanent) "Deleting" else "Moving to Trash") { progress ->
+            if (permanent) {
+                FileOperations.delete(listOf(item.file), progress)
+            } else {
+                trash.moveToTrash(listOf(item.file), progress)
+            }
+            scan(listOf(item.file))
+            withContext(Dispatchers.Main) {
+                val viewer = screen as? Screen.PhotoViewer
+                if (viewer != null) {
+                    val remaining = viewer.photos.filterNot { it.path == item.path }
+                    if (remaining.isEmpty()) {
+                        pop()
+                    } else {
+                        val idx = viewer.photos.indexOfFirst { it.path == item.path }
+                            .coerceIn(0, remaining.lastIndex)
+                        stack[stack.lastIndex] = Screen.PhotoViewer(remaining, idx)
+                    }
+                }
+            }
+            if (permanent) "Deleted \"${item.name}\"" else "Moved \"${item.name}\" to Trash"
+        }
+    }
+
+    fun saveEditedPhoto(
+        source: FileItem,
+        edit: PhotoEditState,
+        overwrite: Boolean,
+        maxExportDim: Int = 4096,
+        saveToCutoutsDir: Boolean = false,
+        quality: Int = 92,
+        exportFormat: dev.daryl.folio.data.ExportFormat? = null,
+    ) {
+        runOperation("Saving photo") { _ ->
+            val saved = PhotoEditorEngine.saveEdited(
+                sourceFile = source.file,
+                state = edit,
+                overwrite = overwrite,
+                maxExportDim = maxExportDim,
+                saveToCutoutsDir = saveToCutoutsDir,
+                quality = quality,
+                exportFormat = exportFormat,
+            )
+            scan(listOf(saved))
+            val updatedItem = FileItem.from(saved, countChildren = false)
+            withContext(Dispatchers.Main) {
+                // Pop the editor and update the PhotoViewer beneath it so the new/edited photo shows immediately
+                if (screen is Screen.PhotoEditor) {
+                    val editor = screen as Screen.PhotoEditor
+                    stack.removeAt(stack.lastIndex)
+                    val viewer = screen as? Screen.PhotoViewer
+                    if (viewer != null) {
+                        val newPhotos = if (overwrite && !saveToCutoutsDir) {
+                            viewer.photos.map { if (it.path == source.path) updatedItem else it }
+                        } else {
+                            val list = viewer.photos.toMutableList()
+                            val insertAt = (editor.viewerIndex + 1).coerceIn(0, list.size)
+                            list.add(insertAt, updatedItem)
+                            list
+                        }
+                        val targetIdx = newPhotos.indexOfFirst { it.path == updatedItem.path }.coerceAtLeast(0)
+                        stack[stack.lastIndex] = Screen.PhotoViewer(newPhotos, targetIdx)
+                    }
+                }
+            }
+            when {
+                saveToCutoutsDir -> "Saved cutout to Pictures/Theka Cutouts/${saved.name}"
+                overwrite -> "Saved \"${saved.name}\""
+                else -> "Saved copy \"${saved.name}\""
+            }
+        }
+    }
+
+    fun setMediaFilter(filter: MediaFilter) {
+        val s = screen as? Screen.Media ?: return
+        selection = emptySet()
+        stack[stack.lastIndex] = s.copy(filter = filter)
+        loadMedia(filter, s.recent)
+    }
+
+    fun mediaCacheKey(filter: MediaFilter, recent: Boolean): String = "${filter.name}_$recent"
+
+    fun cachedMediaFor(filter: MediaFilter, recent: Boolean): List<FileItem>? =
+        mediaCache[mediaCacheKey(filter, recent)]
+
+    fun preloadMedia(filter: MediaFilter, recent: Boolean) {
+        val key = mediaCacheKey(filter, recent)
+        if (filter != MediaFilter.FAVORITES && key in mediaCache) return
+        viewModelScope.launch {
+            val loaded = fetchMediaList(filter, recent)
+            mediaCache = mediaCache + (key to loaded)
+        }
+    }
+
+    private suspend fun fetchMediaList(filter: MediaFilter, recent: Boolean): List<FileItem> =
+        withContext(Dispatchers.IO) {
+            if (filter == MediaFilter.FAVORITES) {
+                favorites
+                    .map { File(it) }
+                    .filter { it.exists() }
+                    .map { FileItem.from(it, countChildren = false) }
+                    .sortedByDescending { it.lastModified }
+            } else {
+                runCatching {
+                    MediaQueries.query(context, filter, recentDays = if (recent) 30 else null, showHidden = showHidden)
+                }.getOrDefault(emptyList())
+            }
+        }
+
+    private fun loadMedia(filter: MediaFilter, recent: Boolean) {
+        val key = mediaCacheKey(filter, recent)
+        mediaItems = mediaCache[key] ?: emptyList()
+        viewModelScope.launch {
+            mediaLoading = true
+            val loaded = fetchMediaList(filter, recent)
+            mediaItems = loaded
+            mediaCache = mediaCache + (key to loaded)
+            mediaLoading = false
+        }
+    }
+
+    /** Navigates to [dir] within the browser, recording it on the back stack. */
+    fun navigateTo(dir: File) {
+        val current = screen as? Screen.Browser
+        if (current != null) {
+            val next = current.copy(dir = dir)
+            if (next != current) stack += next
+        } else {
+            openFolder(dir)
+            return
+        }
+        loadFolderState(dir)
+    }
+
+    private fun loadFolderState(dir: File) {
+        currentDir = dir
+        selection = emptySet()
+        query = ""
+        searchActive = false
+        load(dir)
+    }
+
+    fun saveScroll(dir: File, index: Int) {
+        scrollPositions[dir.absolutePath] = index
+    }
+
+    fun scrollFor(dir: File): Int = scrollPositions[dir.absolutePath] ?: 0
+
+    /** Handles system back: returns to the previous screen in history. Returns false when the app should close. */
+    fun back(): Boolean {
+        when {
+            selection.isNotEmpty() -> selection = emptySet()
+            searchActive -> {
+                searchActive = false
+                query = ""
+            }
+            stack.size > 1 -> pop()
+            else -> return false
+        }
+        return true
+    }
+
+    fun goHome() {
+        val root = rootScreenFor(homeTab)
+        stack.clear()
+        stack += root
+        selection = emptySet()
+        searchActive = false
+        query = ""
+        when (root) {
+            Screen.Gallery -> refreshHome()
+            is Screen.Media -> loadMedia(root.filter, root.recent)
+            else -> Unit
+        }
+    }
+
+    private fun pop() {
+        stack.removeAt(stack.lastIndex)
+        selection = emptySet()
+        searchActive = false
+        query = ""
+        when (val s = screen) {
+            is Screen.Gallery -> refreshHome()
+            is Screen.Media -> loadMedia(s.filter, s.recent)
+            is Screen.Browser -> loadFolderState(s.dir)
+            Screen.Trash -> refreshTrash()
+            else -> Unit
+        }
+    }
+
+    // ---- loading --------------------------------------------------------------------------
+
+    private fun load(dir: File, silent: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            if (!silent) loading = true
+            error = null
+            try {
+                rawItems = withContext(Dispatchers.IO) { FileOperations.list(dir, showHidden) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                rawItems = emptyList()
+                error = e.message ?: "Can't open this folder"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun refresh() {
+        currentDir?.let { load(it) }
+    }
+
+    private fun reloadCurrent() {
+        when (val s = screen) {
+            is Screen.Browser -> currentDir?.let { load(it, silent = true) }
+            is Screen.Media -> loadMedia(s.filter, s.recent)
+            Screen.Gallery -> refreshHome()
+            Screen.Vault -> if (vaultUnlocked) refreshVaultEntries()
+            Screen.Trash -> refreshTrash()
+            else -> Unit
+        }
+    }
+
+    // ---- preferences ----------------------------------------------------------------------
+
+    fun updateSort(order: SortOrder) {
+        sortOrder = order
+        settings.sortOrder = order
+    }
+
+    fun updateHomeSort(order: HomeSortOrder) {
+        homeSortOrder = order
+        settings.homeSortOrder = order
+    }
+
+    fun toggleGalleryMediaOnly() {
+        galleryMediaOnly = !galleryMediaOnly
+        settings.galleryMediaOnly = galleryMediaOnly
+    }
+
+    fun toggleShowAudioFolders() {
+        showAudioFolders = !showAudioFolders
+        settings.showAudioFolders = showAudioFolders
+        refreshHome()
+    }
+
+    fun toggleViewMode() {
+        viewMode = if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+        settings.viewMode = viewMode
+    }
+
+    fun toggleGalleryViewMode() {
+        galleryViewMode = if (galleryViewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+        settings.galleryViewMode = galleryViewMode
+    }
+
+    fun toggleRecentViewMode() {
+        recentViewMode = if (recentViewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+        settings.recentViewMode = recentViewMode
+    }
+
+    fun toggleHidden() {
+        showHidden = !showHidden
+        settings.showHidden = showHidden
+        reloadCurrent()
+    }
+
+    // ---- selection ------------------------------------------------------------------------
+
+    fun toggleSelection(file: File) {
+        selection = if (file in selection) selection - file else selection + file
+    }
+
+    fun selectAll() {
+        val source = if (screen is Screen.Media) mediaItems else items
+        selection = source.map { it.file }.toSet()
+    }
+
+    fun toggleSelectAll() {
+        val source = if (screen is Screen.Media) mediaItems else items
+        val all = source.map { it.file }.toSet()
+        selection = if (all.isNotEmpty() && selection.containsAll(all)) emptySet() else all
+    }
+
+    fun clearSelection() {
+        selection = emptySet()
+    }
+
+    // ---- file operations ------------------------------------------------------------------
+
+    fun createFolder(name: String) {
+        val dir = currentDir ?: return
+        runOperation("Creating folder") {
+            FileOperations.createFolder(dir, name.trim())
+            null
+        }
+    }
+
+    fun createDocument(name: String, ext: String, targetDir: File? = null) {
+        val dir = targetDir ?: currentDir ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        runOperation("Creating document") { _ ->
+            val created = DocumentParser.createDocument(dir, name, ext)
+            scan(listOf(created))
+            val item = FileItem.from(created, countChildren = false)
+            withContext(Dispatchers.Main) {
+                if (DocumentParser.isSupported(created)) {
+                    stack.add(Screen.DocumentViewer(item, startEditing = true))
+                } else {
+                    stack.add(Screen.TextViewer(item, startEditing = true))
+                }
+            }
+            "Created \"${created.name}\""
+        }
+    }
+
+    fun rename(file: File, newName: String) {
+        runOperation("Renaming") {
+            val target = FileOperations.rename(file, newName.trim())
+            scan(listOf(file, target))
+            null
+        }
+        selection = emptySet()
+    }
+
+    fun delete(files: List<File>) {
+        selection = emptySet()
+        runOperation("Deleting") { progress ->
+            FileOperations.delete(files, progress)
+            scan(files)
+            if (files.size == 1) "Deleted \"${files[0].name}\"" else "Deleted ${files.size} items"
+        }
+    }
+
+    fun setClipboard(files: List<File>, move: Boolean) {
+        clipboard = Clipboard(files, move)
+        selection = emptySet()
+        val what = if (files.size == 1) "\"${files[0].name}\"" else "${files.size} items"
+        message("$what ready to ${if (move) "move" else "copy"} — open a folder and tap Paste")
+    }
+
+    fun cancelClipboard() {
+        clipboard = null
+    }
+
+    fun paste() {
+        val clip = clipboard ?: return
+        val dest = currentDir ?: return
+        clipboard = null
+        recordRecentDestination(dest)
+        runOperation(if (clip.move) "Moving" else "Copying") { progress ->
+            val created = FileOperations.transfer(clip.files, dest, clip.move, progress)
+            scan(created + if (clip.move) clip.files else emptyList())
+            val n = clip.files.size
+            "${if (clip.move) "Moved" else "Copied"} ${if (n == 1) "1 item" else "$n items"}"
+        }
+    }
+
+    fun extract(archive: File, toFolder: Boolean, password: String? = null) {
+        passwordPrompt = null
+        val parent = archive.parentFile ?: return
+        val dest = if (toFolder && !Archives.isSingleFile(archive)) {
+            FileOperations.uniqueTarget(parent, Archives.baseName(archive))
+        } else parent
+        val createdDest = !dest.exists()
+
+        runOperation("Extracting ${archive.name}") { progress ->
+            try {
+                Archives.extract(archive, dest, password, progress)
+                scanTree(dest)
+                if (createdDest) "Extracted to \"${dest.name}\"" else "Extracted \"${archive.name}\""
+            } catch (e: Throwable) {
+                if (createdDest) dest.deleteRecursively()
+                when (e) {
+                    is PasswordRequiredException -> {
+                        passwordPrompt = PasswordPrompt(archive, toFolder, wrongPassword = false); null
+                    }
+                    is WrongPasswordException -> {
+                        passwordPrompt = PasswordPrompt(archive, toFolder, wrongPassword = true); null
+                    }
+                    else -> throw e
+                }
+            }
+        }
+    }
+
+    fun dismissPasswordPrompt() {
+        passwordPrompt = null
+    }
+
+    fun compress(files: List<File>, zipName: String) {
+        val parent = files.firstOrNull()?.parentFile ?: return
+        selection = emptySet()
+        val name = zipName.trim().let { if (it.endsWith(".zip", true)) it else "$it.zip" }
+        val target = FileOperations.uniqueTarget(parent, name)
+        runOperation("Compressing") { progress ->
+            Archives.compressToZip(files, target, progress)
+            scan(listOf(target))
+            "Created \"${target.name}\""
+        }
+    }
+
+    fun cancelOperation() {
+        operationJob?.cancel()
+    }
+
+    private fun runOperation(title: String, block: suspend (progress: (String, Float?) -> Unit) -> String?) {
+        if (operationJob?.isActive == true) {
+            message("Please wait for the current operation to finish")
+            return
+        }
+        operationJob = viewModelScope.launch {
+            // Only show the progress dialog for operations that take a noticeable time.
+            val showJob = launch {
+                kotlinx.coroutines.delay(250)
+                if (_operation.value == null) _operation.value = OperationState(title)
+            }
+            var lastUpdate = 0L
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    block { current, fraction ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastUpdate > 80 || fraction == 1f) {
+                            lastUpdate = now
+                            if (showJob.isCompleted) _operation.value = OperationState(title, current, fraction)
+                        }
+                    }
+                }
+                result?.let { message(it) }
+            } catch (e: CancellationException) {
+                message("Cancelled")
+            } catch (e: Throwable) {
+                message(e.message ?: "Something went wrong")
+            } finally {
+                showJob.cancel()
+                _operation.value = null
+                reloadCurrent()
+            }
+        }
+    }
+
+    // ---- helpers --------------------------------------------------------------------------
+
+    fun message(text: String) {
+        _messages.trySend(text)
+    }
+
+    /** On Android 11+ the storage layer keeps MediaStore in sync for us; older versions need a scan. */
+    private fun scan(files: List<File>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return
+        val paths = files.flatMap { f ->
+            if (f.isDirectory) f.walkTopDown().take(2000).map { it.absolutePath }.toList() else listOf(f.absolutePath)
+        }
+        if (paths.isNotEmpty()) MediaScannerConnection.scanFile(context, paths.toTypedArray(), null, null)
+    }
+
+    private fun scanTree(dir: File) = scan(listOf(dir))
+}

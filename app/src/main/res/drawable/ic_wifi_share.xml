@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Dark smoked-bronze disc matching Theka's icon palette -->
+    <path
+        android:fillColor="#FF1A1816"
+        android:pathData="M24,2 A22,22 0 1 1 23.99,2 Z" />
+    <!-- Subtle champagne-gold rim -->
+    <path
+        android:pathData="M24,3.5 A20.5,20.5 0 1 1 23.99,3.5 Z"
+        android:strokeColor="#FFD6A574"
+        android:strokeWidth="1.4" />
+    <!-- Crisp Wi-Fi arcs -->
+    <path
+        android:pathData="M11.5,20.5 C18.5,14 29.5,14 36.5,20.5"
+        android:strokeColor="#FFF5F5F4"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M15.8,25.2 C20.4,20.8 27.6,20.8 32.2,25.2"
+        android:strokeColor="#FFF5F5F4"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M20,29.8 C22.3,27.6 25.7,27.6 28,29.8"
+        android:strokeColor="#FFE6A96B"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFE6A96B"
+        android:pathData="M24,32.5 A2.2,2.2 0 1 1 23.99,32.5 Z" />
+</vector>
