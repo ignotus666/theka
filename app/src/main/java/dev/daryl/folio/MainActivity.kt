@@ -19,8 +19,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -93,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     private val vm: MainViewModel by viewModels()
     private var lastInteractionTick by mutableLongStateOf(0L)
+    private var lastInteractionTimeMs = 0L
     private var windowHasFocus by mutableStateOf(true)
 
     private val legacyPermission = registerForActivityResult(
@@ -101,8 +100,8 @@ class MainActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("folio", Context.MODE_PRIVATE)
-        val lang = runCatching { AppLanguage.valueOf(prefs.getString("app_language", null)!!) }
-            .getOrDefault(AppLanguage.SYSTEM)
+        val raw = prefs.getString("app_language", null)
+        val lang = raw?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() } ?: AppLanguage.SYSTEM
         super.attachBaseContext(I18n.wrapContext(newBase, lang.tag))
     }
 
@@ -131,14 +130,17 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
+            val insetsController = remember(window) {
+                WindowInsetsControllerCompat(window, window.decorView).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
             LaunchedEffect(vm.navBarAutoHide, lastInteractionTick, windowHasFocus) {
-                val controller = WindowInsetsControllerCompat(window, window.decorView)
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (vm.navBarAutoHide == NavBarAutoHide.OFF) {
-                    controller.show(WindowInsetsCompat.Type.navigationBars())
+                    insetsController.show(WindowInsetsCompat.Type.navigationBars())
                 } else if (windowHasFocus) {
                     delay(vm.navBarAutoHide.timeoutMs)
-                    controller.hide(WindowInsetsCompat.Type.navigationBars())
+                    insetsController.hide(WindowInsetsCompat.Type.navigationBars())
                 }
             }
 
@@ -156,14 +158,21 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
-        lastInteractionTick++
+        if (vm.navBarAutoHide != NavBarAutoHide.OFF) {
+            val action = ev?.actionMasked
+            val now = android.os.SystemClock.uptimeMillis()
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP || now - lastInteractionTimeMs >= 400L) {
+                lastInteractionTimeMs = now
+                lastInteractionTick++
+            }
+        }
         return super.dispatchTouchEvent(ev)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         windowHasFocus = hasFocus
-        if (hasFocus) lastInteractionTick++
+        if (hasFocus && vm.navBarAutoHide != NavBarAutoHide.OFF) lastInteractionTick++
     }
 
     override fun onNewIntent(intent: Intent) {

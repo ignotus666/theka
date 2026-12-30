@@ -59,6 +59,7 @@ import java.io.File
 @Composable
 fun ArchiveBrowserScreen(vm: MainViewModel, screen: Screen.ArchiveBrowser, snackbar: SnackbarHostState) {
     var entries by remember(screen.archive.absolutePath) { mutableStateOf<List<ArchiveEntryInfo>>(emptyList()) }
+    val fileCount = remember(entries) { entries.count { !it.isDirectory } }
     var loading by remember(screen.archive.absolutePath) { mutableStateOf(true) }
     var error by remember(screen.archive.absolutePath) { mutableStateOf<String?>(null) }
 
@@ -88,7 +89,7 @@ fun ArchiveBrowserScreen(vm: MainViewModel, screen: Screen.ArchiveBrowser, snack
                         Text(screen.archive.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, fontWeight = FontWeight.SemiBold)
                         if (!loading && error == null) {
                             Text(
-                                "${entries.count { !it.isDirectory }} files inside",
+                                "$fileCount files inside",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

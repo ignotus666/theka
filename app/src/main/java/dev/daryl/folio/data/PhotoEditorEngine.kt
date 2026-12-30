@@ -30,6 +30,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class PhotoFilter(val label: String) {
     ORIGINAL("Original"),
@@ -442,34 +443,41 @@ object PhotoEditorEngine {
             when (stroke.blurShape) {
                 BlurShape.BRUSH -> {
                     val radius = (stroke.widthFraction * minDim * 0.9f).coerceAtLeast(baseBlock.toFloat())
-                    val dense = mutableListOf<Pair<Float, Float>>()
-                    for (i in pts.indices) {
-                        val x1 = pts[i].x * w
-                        val y1 = pts[i].y * h
-                        dense += x1 to y1
-                        if (i + 1 < pts.size) {
-                            val x2 = pts[i + 1].x * w
-                            val y2 = pts[i + 1].y * h
-                            val dist = hypot(x2 - x1, y2 - y1)
-                            val steps = (dist / (baseBlock * 0.6f)).toInt().coerceAtMost(240)
-                            for (s in 1 until steps) {
-                                val t = s.toFloat() / steps
-                                dense += (x1 + (x2 - x1) * t) to (y1 + (y2 - y1) * t)
-                            }
-                        }
-                    }
-                    for ((px, py) in dense) {
+                    val maxDist = radius + baseBlock * 0.45f
+                    val maxDistSq = maxDist * maxDist
+                    val halfBlock = baseBlock / 2
+                    fun stampBrush(px: Float, py: Float) {
                         val bxMin = ((px - radius).toInt() / baseBlock).coerceAtLeast(0)
                         val bxMax = ((px + radius).toInt() / baseBlock).coerceAtMost(maxBx)
                         val byMin = ((py - radius).toInt() / baseBlock).coerceAtLeast(0)
                         val byMax = ((py + radius).toInt() / baseBlock).coerceAtMost(maxBy)
                         for (bx in bxMin..bxMax) {
+                            val cx = (bx * baseBlock + halfBlock).coerceIn(0, w - 1)
+                            val dx = cx - px
+                            val dxSq = dx * dx
+                            if (dxSq > maxDistSq) continue
                             for (by in byMin..byMax) {
-                                val cx = (bx * baseBlock + baseBlock / 2).coerceIn(0, w - 1)
-                                val cy = (by * baseBlock + baseBlock / 2).coerceIn(0, h - 1)
-                                if (hypot(cx - px, cy - py) <= radius + baseBlock * 0.45f) {
+                                val cy = (by * baseBlock + halfBlock).coerceIn(0, h - 1)
+                                val dy = cy - py
+                                if (dxSq + dy * dy <= maxDistSq) {
                                     markCell(bx, by, touched)
                                 }
+                            }
+                        }
+                    }
+                    val stepDiv = baseBlock * 0.6f
+                    for (i in pts.indices) {
+                        val x1 = pts[i].x * w
+                        val y1 = pts[i].y * h
+                        stampBrush(x1, y1)
+                        if (i + 1 < pts.size) {
+                            val x2 = pts[i + 1].x * w
+                            val y2 = pts[i + 1].y * h
+                            val dist = hypot(x2 - x1, y2 - y1)
+                            val steps = (dist / stepDiv).toInt().coerceAtMost(240)
+                            for (s in 1 until steps) {
+                                val t = s.toFloat() / steps
+                                stampBrush(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
                             }
                         }
                     }
@@ -637,16 +645,18 @@ object PhotoEditorEngine {
         }
 
         // 2. Pen, Highlighter & Shape strokes
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val strokePath = Path()
+        val shapeOvalRect = RectF()
         for (stroke in state.strokes) {
             if (stroke.mode == BrushMode.PIXELATE || stroke.mode == BrushMode.ERASER || stroke.mode == BrushMode.CLONE || stroke.points.isEmpty()) continue
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                strokeWidth = (stroke.widthFraction * minDim).coerceAtLeast(2f)
-                color = stroke.colorArgb
-                if (stroke.mode == BrushMode.HIGHLIGHTER) alpha = 105
-            }
+            strokePaint.style = Paint.Style.STROKE
+            strokePaint.strokeWidth = (stroke.widthFraction * minDim).coerceAtLeast(2f)
+            strokePaint.color = stroke.colorArgb
+            if (stroke.mode == BrushMode.HIGHLIGHTER) strokePaint.alpha = 105
             if (stroke.mode.isShape) {
                 if (stroke.points.size >= 2) {
                     val p0 = stroke.points.first()
@@ -656,60 +666,67 @@ object PhotoEditorEngine {
                     val x1 = p1.x * width
                     val y1 = p1.y * height
                     when (stroke.mode) {
-                        BrushMode.LINE -> canvas.drawLine(x0, y0, x1, y1, paint)
+                        BrushMode.LINE -> canvas.drawLine(x0, y0, x1, y1, strokePaint)
                         BrushMode.ARROW -> {
-                            canvas.drawLine(x0, y0, x1, y1, paint)
+                            canvas.drawLine(x0, y0, x1, y1, strokePaint)
                             val angle = atan2((y1 - y0).toDouble(), (x1 - x0).toDouble())
-                            val headLen = (paint.strokeWidth * 3.4f).coerceIn(18f, minDim * 0.12f)
+                            val headLen = (strokePaint.strokeWidth * 3.4f).coerceIn(18f, minDim * 0.12f)
                             val wingAngle = Math.toRadians(28.0)
                             val wx1 = x1 - (headLen * cos(angle - wingAngle)).toFloat()
                             val wy1 = y1 - (headLen * sin(angle - wingAngle)).toFloat()
                             val wx2 = x1 - (headLen * cos(angle + wingAngle)).toFloat()
                             val wy2 = y1 - (headLen * sin(angle + wingAngle)).toFloat()
-                            canvas.drawLine(x1, y1, wx1, wy1, paint)
-                            canvas.drawLine(x1, y1, wx2, wy2, paint)
+                            canvas.drawLine(x1, y1, wx1, wy1, strokePaint)
+                            canvas.drawLine(x1, y1, wx2, wy2, strokePaint)
                         }
                         BrushMode.RECT -> {
                             val left = minOf(x0, x1)
                             val top = minOf(y0, y1)
                             val right = maxOf(x0, x1)
                             val bottom = maxOf(y0, y1)
-                            canvas.drawRect(left, top, right, bottom, paint)
+                            canvas.drawRect(left, top, right, bottom, strokePaint)
                         }
                         BrushMode.OVAL -> {
-                            val left = minOf(x0, x1)
-                            val top = minOf(y0, y1)
-                            val right = maxOf(x0, x1)
-                            val bottom = maxOf(y0, y1)
-                            canvas.drawOval(RectF(left, top, right, bottom), paint)
+                            shapeOvalRect.set(minOf(x0, x1), minOf(y0, y1), maxOf(x0, x1), maxOf(y0, y1))
+                            canvas.drawOval(shapeOvalRect, strokePaint)
                         }
                         else -> Unit
                     }
                 }
             } else if (stroke.points.size == 1) {
                 val p = stroke.points[0]
-                paint.style = Paint.Style.FILL
-                canvas.drawCircle(p.x * width, p.y * height, paint.strokeWidth / 2f, paint)
+                strokePaint.style = Paint.Style.FILL
+                canvas.drawCircle(p.x * width, p.y * height, strokePaint.strokeWidth / 2f, strokePaint)
             } else {
-                val path = Path()
-                path.moveTo(stroke.points[0].x * width, stroke.points[0].y * height)
+                strokePath.reset()
+                strokePath.moveTo(stroke.points[0].x * width, stroke.points[0].y * height)
                 for (i in 1 until stroke.points.size) {
-                    path.lineTo(stroke.points[i].x * width, stroke.points[i].y * height)
+                    strokePath.lineTo(stroke.points[i].x * width, stroke.points[i].y * height)
                 }
-                canvas.drawPath(path, paint)
+                canvas.drawPath(strokePath, strokePaint)
             }
         }
 
         // 3. Text overlays
+        if (state.texts.isEmpty()) return
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val bgRect = RectF()
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
+        val tailPath = Path()
         for (item in state.texts) {
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = item.colorArgb
-                textSize = (item.sizeFraction * minDim).coerceAtLeast(18f)
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-                if (item.bgStyle == TextBgStyle.NONE) {
-                    setShadowLayer(textSize * 0.14f, 0f, textSize * 0.06f, Color.argb(180, 0, 0, 0))
-                }
+            textPaint.color = item.colorArgb
+            textPaint.textSize = (item.sizeFraction * minDim).coerceAtLeast(18f)
+            if (item.bgStyle == TextBgStyle.NONE) {
+                textPaint.setShadowLayer(textPaint.textSize * 0.14f, 0f, textPaint.textSize * 0.06f, Color.argb(180, 0, 0, 0))
+            } else {
+                textPaint.clearShadowLayer()
             }
             val cx = item.x * width
             val cy = item.y * height
@@ -722,7 +739,7 @@ object PhotoEditorEngine {
             if (item.bgStyle != TextBgStyle.NONE) {
                 val padX = textPaint.textSize * 0.55f
                 val padY = textPaint.textSize * 0.34f
-                val bgRect = RectF(
+                bgRect.set(
                     cx - maxLineWidth / 2f - padX,
                     cy - totalHeight / 2f - padY,
                     cx + maxLineWidth / 2f + padX,
@@ -731,11 +748,10 @@ object PhotoEditorEngine {
                 val corner = textPaint.textSize * 0.45f
                 when (item.bgStyle) {
                     TextBgStyle.DARK, TextBgStyle.LIGHT -> {
-                        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = if (item.bgStyle == TextBgStyle.DARK) Color.argb(195, 16, 18, 22)
-                            else Color.argb(225, 248, 248, 250)
-                        }
-                        canvas.drawRoundRect(bgRect, textPaint.textSize * 0.35f, textPaint.textSize * 0.35f, bgPaint)
+                        fillPaint.clearShadowLayer()
+                        fillPaint.color = if (item.bgStyle == TextBgStyle.DARK) Color.argb(195, 16, 18, 22)
+                        else Color.argb(225, 248, 248, 250)
+                        canvas.drawRoundRect(bgRect, textPaint.textSize * 0.35f, textPaint.textSize * 0.35f, fillPaint)
                     }
                     TextBgStyle.SPEECH_LEFT, TextBgStyle.SPEECH_RIGHT -> {
                         val tailH = textPaint.textSize * 0.58f
@@ -745,44 +761,31 @@ object PhotoEditorEngine {
                         val tipX = if (leftTail) baseX - tailW * 0.85f else baseX + tailW * 0.85f
                         val tipY = bgRect.bottom + tailH
 
-                        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            style = Paint.Style.FILL
-                            color = Color.argb(245, 255, 255, 255)
-                            setShadowLayer(textPaint.textSize * 0.16f, 0f, textPaint.textSize * 0.08f, Color.argb(110, 0, 0, 0))
-                        }
-                        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            style = Paint.Style.STROKE
-                            strokeWidth = (textPaint.textSize * 0.08f).coerceAtLeast(2.5f)
-                            strokeJoin = Paint.Join.ROUND
-                            color = Color.argb(235, 24, 24, 28)
-                        }
+                        fillPaint.color = Color.argb(245, 255, 255, 255)
+                        fillPaint.setShadowLayer(textPaint.textSize * 0.16f, 0f, textPaint.textSize * 0.08f, Color.argb(110, 0, 0, 0))
+                        outlinePaint.strokeWidth = (textPaint.textSize * 0.08f).coerceAtLeast(2.5f)
+                        outlinePaint.color = Color.argb(235, 24, 24, 28)
 
-                        val tailPath = Path().apply {
-                            moveTo(baseX - tailW / 2f, bgRect.bottom - 2f)
-                            lineTo(tipX, tipY)
-                            lineTo(baseX + tailW / 2f, bgRect.bottom - 2f)
-                            close()
-                        }
+                        tailPath.reset()
+                        tailPath.moveTo(baseX - tailW / 2f, bgRect.bottom - 2f)
+                        tailPath.lineTo(tipX, tipY)
+                        tailPath.lineTo(baseX + tailW / 2f, bgRect.bottom - 2f)
+                        tailPath.close()
                         // Draw outline on both bubble & tail, then fill cleanly over the seam
-                        canvas.drawRoundRect(bgRect, corner, corner, strokePaint)
-                        canvas.drawPath(tailPath, strokePaint)
+                        canvas.drawRoundRect(bgRect, corner, corner, outlinePaint)
+                        canvas.drawPath(tailPath, outlinePaint)
                         canvas.drawRoundRect(bgRect, corner, corner, fillPaint)
                         fillPaint.clearShadowLayer()
                         canvas.drawPath(tailPath, fillPaint)
                     }
                     TextBgStyle.THOUGHT -> {
-                        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            style = Paint.Style.FILL
-                            color = Color.argb(245, 255, 255, 255)
-                        }
-                        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            style = Paint.Style.STROKE
-                            strokeWidth = (textPaint.textSize * 0.075f).coerceAtLeast(2.5f)
-                            color = Color.argb(230, 24, 24, 28)
-                        }
+                        fillPaint.clearShadowLayer()
+                        fillPaint.color = Color.argb(245, 255, 255, 255)
+                        outlinePaint.strokeWidth = (textPaint.textSize * 0.075f).coerceAtLeast(2.5f)
+                        outlinePaint.color = Color.argb(230, 24, 24, 28)
                         val pillRadius = minOf(bgRect.width(), bgRect.height()) * 0.48f
                         canvas.drawRoundRect(bgRect, pillRadius, pillRadius, fillPaint)
-                        canvas.drawRoundRect(bgRect, pillRadius, pillRadius, strokePaint)
+                        canvas.drawRoundRect(bgRect, pillRadius, pillRadius, outlinePaint)
                         // Trailing thought dots below-left
                         val r1 = textPaint.textSize * 0.19f
                         val r2 = textPaint.textSize * 0.12f
@@ -791,9 +794,9 @@ object PhotoEditorEngine {
                         val d2x = d1x - r1 * 1.3f
                         val d2y = d1y + r1 * 1.35f
                         canvas.drawCircle(d1x, d1y, r1, fillPaint)
-                        canvas.drawCircle(d1x, d1y, r1, strokePaint)
+                        canvas.drawCircle(d1x, d1y, r1, outlinePaint)
                         canvas.drawCircle(d2x, d2y, r2, fillPaint)
-                        canvas.drawCircle(d2x, d2y, r2, strokePaint)
+                        canvas.drawCircle(d2x, d2y, r2, outlinePaint)
                     }
                     TextBgStyle.NONE -> Unit
                 }
@@ -833,20 +836,25 @@ object PhotoEditorEngine {
                 when (op) {
                     is WarpOp.PinchStretch -> {
                         val r = op.radius.coerceAtLeast(0.05f)
+                        val rSq = r * r
+                        val invR = 1f / r
                         for (iy in 1 until MESH_H) {
                             for (ix in 1 until MESH_W) {
                                 val i = (iy * cols + ix) * 2
                                 val vx = verts[i]
-                                val vy = verts[i + 1]
                                 val rx = vx - op.cx
+                                if (rx <= -r || rx >= r) continue
+                                val vy = verts[i + 1]
                                 val ry = vy - op.cy
-                                val dist = hypot(rx, ry)
-                                if (dist < r && dist > 1e-5f) {
-                                    val t = 1f - dist / r
+                                if (ry <= -r || ry >= r) continue
+                                val dSq = rx * rx + ry * ry
+                                if (dSq < rSq && dSq > 1e-10f) {
+                                    val t = 1f - sqrt(dSq) * invR
                                     val falloff = t * t * (3f - 2f * t)
                                     val proj = rx * op.ax + ry * op.ay
-                                    val dx = (op.ax * proj * 0.78f + rx * 0.22f) * op.amount * falloff
-                                    val dy = (op.ay * proj * 0.78f + ry * 0.22f) * op.amount * falloff
+                                    val scale = op.amount * falloff
+                                    val dx = (op.ax * proj * 0.78f + rx * 0.22f) * scale
+                                    val dy = (op.ay * proj * 0.78f + ry * 0.22f) * scale
                                     verts[i] = (vx + dx).coerceIn(0.001f, 0.999f)
                                     verts[i + 1] = (vy + dy).coerceIn(0.001f, 0.999f)
                                 }
@@ -855,14 +863,20 @@ object PhotoEditorEngine {
                     }
                     is WarpOp.Push -> {
                         val r = op.radius.coerceAtLeast(0.05f)
+                        val rSq = r * r
+                        val invR = 1f / r
                         for (iy in 1 until MESH_H) {
                             for (ix in 1 until MESH_W) {
                                 val i = (iy * cols + ix) * 2
                                 val vx = verts[i]
+                                val rx = vx - op.x
+                                if (rx <= -r || rx >= r) continue
                                 val vy = verts[i + 1]
-                                val dist = hypot(vx - op.x, vy - op.y)
-                                if (dist < r) {
-                                    val t = 1f - dist / r
+                                val ry = vy - op.y
+                                if (ry <= -r || ry >= r) continue
+                                val dSq = rx * rx + ry * ry
+                                if (dSq < rSq) {
+                                    val t = 1f - sqrt(dSq) * invR
                                     val falloff = t * t
                                     verts[i] = (vx + op.dx * falloff).coerceIn(0.001f, 0.999f)
                                     verts[i + 1] = (vy + op.dy * falloff).coerceIn(0.001f, 0.999f)
@@ -1165,7 +1179,7 @@ object PhotoEditorEngine {
      * Applies pixel-level tone & selective colour adjustments:
      * Shadows, Highlights, Sharpen (unsharp mask), and Colour Splash.
      */
-    fun applyPixelAdjustments(source: Bitmap, state: PhotoEditState): Bitmap {
+    fun applyPixelAdjustments(source: Bitmap, state: PhotoEditState, inPlace: Boolean = false): Bitmap {
         if (!state.hasPixelAdjustments) return source
         val w = source.width
         val h = source.height
@@ -1179,13 +1193,20 @@ object PhotoEditorEngine {
         } else null
         val splashTolDeg = (state.splashTolerance * 180f).coerceIn(8f, 95f)
         val splashFeatherDeg = (splashTolDeg * 0.45f).coerceAtLeast(6f)
-        val hsv = FloatArray(3)
+        val splashMaxDeg = splashTolDeg + splashFeatherDeg
+        val invSplashFeather = 1f / splashFeatherDeg
 
         if (doTone || doSplash) {
             val sh = state.shadows * 82f
             val hi = state.highlights * 82f
+            val toneLut = if (doTone) IntArray(256) { i ->
+                val lum = i / 255f
+                val inv = 1f - lum
+                ((sh * inv * inv) + (hi * lum * lum)).roundToInt()
+            } else null
             val targetH = splashTargetHsv?.get(0) ?: 0f
             val targetIsLowSat = (splashTargetHsv?.get(1) ?: 1f) < 0.15f
+            val splashInvert = state.splashInvert
             for (i in pixels.indices) {
                 val px = pixels[i]
                 val a = (px ushr 24) and 0xFF
@@ -1193,36 +1214,50 @@ object PhotoEditorEngine {
                 var g = (px ushr 8) and 0xFF
                 var b = px and 0xFF
 
-                if (doTone) {
-                    val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
-                    val inv = 1f - lum
-                    val delta = (sh * inv * inv) + (hi * lum * lum)
-                    r = (r + delta).roundToInt().coerceIn(0, 255)
-                    g = (g + delta).roundToInt().coerceIn(0, 255)
-                    b = (b + delta).roundToInt().coerceIn(0, 255)
+                if (toneLut != null) {
+                    val delta = toneLut[(77 * r + 150 * g + 29 * b) ushr 8]
+                    r = (r + delta).coerceIn(0, 255)
+                    g = (g + delta).coerceIn(0, 255)
+                    b = (b + delta).coerceIn(0, 255)
                 }
 
                 if (doSplash) {
-                    Color.RGBToHSV(r, g, b, hsv)
-                    val rawDiff = abs(hsv[0] - targetH)
+                    val maxI = maxOf(r, g, b)
+                    val minI = minOf(r, g, b)
+                    val deltaI = maxI - minI
+                    val sat = if (maxI == 0) 0f else deltaI.toFloat() / maxI.toFloat()
+                    val hue = if (deltaI == 0) {
+                        0f
+                    } else {
+                        val invDelta = 60f / deltaI.toFloat()
+                        when (maxI) {
+                            r -> {
+                                val hDeg = (g - b) * invDelta
+                                if (hDeg < 0f) hDeg + 360f else hDeg
+                            }
+                            g -> (b - r) * invDelta + 120f
+                            else -> (r - g) * invDelta + 240f
+                        }
+                    }
+                    val rawDiff = abs(hue - targetH)
                     val hueDiff = minOf(rawDiff, 360f - rawDiff)
                     val satMatch = if (targetIsLowSat) {
-                        if (hsv[1] < 0.25f) 1f else 0f
+                        if (sat < 0.25f) 1f else 0f
                     } else {
-                        ((hsv[1] - 0.08f) / 0.14f).coerceIn(0f, 1f)
+                        ((sat - 0.08f) / 0.14f).coerceIn(0f, 1f)
                     }
                     val hueMatch = when {
                         hueDiff <= splashTolDeg -> 1f
-                        hueDiff >= splashTolDeg + splashFeatherDeg -> 0f
+                        hueDiff >= splashMaxDeg -> 0f
                         else -> {
-                            val t = 1f - (hueDiff - splashTolDeg) / splashFeatherDeg
+                            val t = 1f - (hueDiff - splashTolDeg) * invSplashFeather
                             t * t * (3f - 2f * t)
                         }
                     }
                     var keepFactor = hueMatch * satMatch
-                    if (state.splashInvert) keepFactor = 1f - keepFactor
+                    if (splashInvert) keepFactor = 1f - keepFactor
                     if (keepFactor < 0.999f) {
-                        val gray = (0.299f * r + 0.587f * g + 0.114f * b)
+                        val gray = 0.299f * r + 0.587f * g + 0.114f * b
                         r = (gray + (r - gray) * keepFactor).roundToInt().coerceIn(0, 255)
                         g = (gray + (g - gray) * keepFactor).roundToInt().coerceIn(0, 255)
                         b = (gray + (b - gray) * keepFactor).roundToInt().coerceIn(0, 255)
@@ -1234,16 +1269,20 @@ object PhotoEditorEngine {
 
         if (state.sharpen > 0.005f && w >= 3 && h >= 3) {
             val amount = state.sharpen * 1.45f
-            val copy = pixels.copyOf()
+            // 2-row rolling buffer gives bit-for-bit identical unsharp mask while avoiding a full-image copy
+            var prevRow = IntArray(w)
+            var currRow = IntArray(w)
+            System.arraycopy(pixels, 0, prevRow, 0, w)
             for (y in 1 until h - 1) {
                 val row = y * w
+                System.arraycopy(pixels, row, currRow, 0, w)
+                val nextRow = row + w
                 for (x in 1 until w - 1) {
-                    val idx = row + x
-                    val c = copy[idx]
-                    val l = copy[idx - 1]
-                    val ri = copy[idx + 1]
-                    val t = copy[idx - w]
-                    val bt = copy[idx + w]
+                    val c = currRow[x]
+                    val l = currRow[x - 1]
+                    val ri = currRow[x + 1]
+                    val t = prevRow[x]
+                    val bt = pixels[nextRow + x]
 
                     val a = (c ushr 24) and 0xFF
                     val cr = (c ushr 16) and 0xFF
@@ -1257,12 +1296,15 @@ object PhotoEditorEngine {
                     val nr = (cr + amount * (cr - avgR)).roundToInt().coerceIn(0, 255)
                     val ng = (cg + amount * (cg - avgG)).roundToInt().coerceIn(0, 255)
                     val nb = (cb + amount * (cb - avgB)).roundToInt().coerceIn(0, 255)
-                    pixels[idx] = (a shl 24) or (nr shl 16) or (ng shl 8) or nb
+                    pixels[row + x] = (a shl 24) or (nr shl 16) or (ng shl 8) or nb
                 }
+                val tmp = prevRow
+                prevRow = currRow
+                currRow = tmp
             }
         }
 
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = if (inPlace && source.isMutable) source else Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
         return out
     }
@@ -1308,11 +1350,30 @@ object PhotoEditorEngine {
             try {
                 val stepDist = (radius * 0.35f).coerceAtLeast(3f)
                 val pts = stroke.points
-                val dense = mutableListOf<Pair<Float, Float>>()
+                val srcRect = Rect()
+                val dstRect = Rect()
+                val maxSrcLeft = (w - diam).coerceAtLeast(0)
+                val maxSrcTop = (h - diam).coerceAtLeast(0)
+                val halfDiam = diam / 2f
+                fun stampClone(dx: Float, dy: Float) {
+                    val sx = (dx + offX).roundToInt().coerceIn(0, w - 1)
+                    val sy = (dy + offY).roundToInt().coerceIn(0, h - 1)
+                    val srcLeft = (sx - rInt).coerceIn(0, maxSrcLeft)
+                    val srcTop = (sy - rInt).coerceIn(0, maxSrcTop)
+                    val srcRight = (srcLeft + diam).coerceAtMost(w)
+                    val srcBottom = (srcTop + diam).coerceAtMost(h)
+                    srcRect.set(srcLeft, srcTop, srcRight, srcBottom)
+                    dstRect.set(0, 0, srcRect.width(), srcRect.height())
+
+                    patch.eraseColor(Color.TRANSPARENT)
+                    patchCanvas.drawBitmap(snapshot, srcRect, dstRect, copyPaint)
+                    patchCanvas.drawCircle(halfDiam, halfDiam, halfDiam, maskPaint)
+                    canvas.drawBitmap(patch, dx - rInt, dy - rInt, copyPaint)
+                }
                 for (i in pts.indices) {
                     val x1 = pts[i].x * w
                     val y1 = pts[i].y * h
-                    dense += x1 to y1
+                    stampClone(x1, y1)
                     if (i + 1 < pts.size) {
                         val x2 = pts[i + 1].x * w
                         val y2 = pts[i + 1].y * h
@@ -1320,24 +1381,9 @@ object PhotoEditorEngine {
                         val steps = (dist / stepDist).toInt().coerceAtMost(240)
                         for (s in 1 until steps) {
                             val t = s.toFloat() / steps
-                            dense += (x1 + (x2 - x1) * t) to (y1 + (y2 - y1) * t)
+                            stampClone(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
                         }
                     }
-                }
-                for ((dx, dy) in dense) {
-                    val sx = (dx + offX).roundToInt().coerceIn(0, w - 1)
-                    val sy = (dy + offY).roundToInt().coerceIn(0, h - 1)
-                    val srcLeft = (sx - rInt).coerceIn(0, (w - diam).coerceAtLeast(0))
-                    val srcTop = (sy - rInt).coerceIn(0, (h - diam).coerceAtLeast(0))
-                    val srcRight = (srcLeft + diam).coerceAtMost(w)
-                    val srcBottom = (srcTop + diam).coerceAtMost(h)
-                    val srcRect = Rect(srcLeft, srcTop, srcRight, srcBottom)
-                    val dstRect = Rect(0, 0, srcRect.width(), srcRect.height())
-
-                    patch.eraseColor(Color.TRANSPARENT)
-                    patchCanvas.drawBitmap(snapshot, srcRect, dstRect, copyPaint)
-                    patchCanvas.drawCircle(diam / 2f, diam / 2f, diam / 2f, maskPaint)
-                    canvas.drawBitmap(patch, dx - rInt, dy - rInt, copyPaint)
                 }
             } finally {
                 patch.recycle()
@@ -1427,9 +1473,7 @@ object PhotoEditorEngine {
                 colorCanvas.drawBitmap(warped, 0f, 0f, colorPaint)
 
                 val pixelAdjusted = if (state.hasPixelAdjustments) {
-                    applyPixelAdjustments(colorAdjusted, state).also {
-                        if (it !== colorAdjusted) colorAdjusted.recycle()
-                    }
+                    applyPixelAdjustments(colorAdjusted, state, inPlace = true)
                 } else {
                     colorAdjusted
                 }

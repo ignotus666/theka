@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,13 +52,15 @@ fun BoxScope.ListFastScrollbar(
 ) {
     val scope = rememberCoroutineScope()
 
-    val info by remember(state, itemCount) {
+    val metrics by remember(state, itemCount) {
         derivedStateOf {
             val layout = state.layoutInfo
             val visibleItems = layout.visibleItemsInfo
             val spacing = layout.mainAxisItemSpacing
             val avgStep = if (visibleItems.isNotEmpty()) {
-                (visibleItems.sumOf { it.size }.toFloat() / visibleItems.size + spacing).coerceAtLeast(1f)
+                var sum = 0
+                for (i in visibleItems.indices) sum += visibleItems[i].size
+                (sum.toFloat() / visibleItems.size + spacing).coerceAtLeast(1f)
             } else 1f
             val viewport = (layout.viewportEndOffset - layout.viewportStartOffset).coerceAtLeast(1)
             val totalContentPx = itemCount * avgStep + layout.beforeContentPadding + layout.afterContentPadding
@@ -71,26 +74,19 @@ fun BoxScope.ListFastScrollbar(
                 maxScrollPx = maxScrollPx,
                 totalCount = itemCount,
                 isScrolling = state.isScrollInProgress,
+                stepPx = avgStep,
+                cols = 1,
             )
         }
     }
 
     FastScrollbarImpl(
-        info = info,
+        info = metrics,
         onDispatchDelta = { deltaPx -> state.dispatchRawDelta(deltaPx) },
         onJumpToFraction = { f ->
-            val layout = state.layoutInfo
-            val visibleItems = layout.visibleItemsInfo
-            val spacing = layout.mainAxisItemSpacing
-            val avgStep = if (visibleItems.isNotEmpty()) {
-                (visibleItems.sumOf { it.size }.toFloat() / visibleItems.size + spacing).coerceAtLeast(1f)
-            } else 1f
-            val viewport = (layout.viewportEndOffset - layout.viewportStartOffset).coerceAtLeast(1)
-            val totalContentPx = itemCount * avgStep + layout.beforeContentPadding + layout.afterContentPadding
-            val maxScrollPx = (totalContentPx - viewport).coerceAtLeast(0f)
-            val targetPx = f * maxScrollPx
-            val idx = (targetPx / avgStep).toInt().coerceIn(0, (itemCount - 1).coerceAtLeast(0))
-            val offsetPx = (targetPx - idx * avgStep).roundToInt().coerceAtLeast(0)
+            val targetPx = f * metrics.maxScrollPx
+            val idx = (targetPx / metrics.stepPx).toInt().coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+            val offsetPx = (targetPx - idx * metrics.stepPx).roundToInt().coerceAtLeast(0)
             scope.launch { state.scrollToItem(idx, offsetPx) }
         },
         bubbleText = bubbleText,
@@ -106,22 +102,36 @@ fun BoxScope.GridFastScrollbar(
 ) {
     val scope = rememberCoroutineScope()
 
-    val info by remember(state, itemCount, columns) {
+    val metrics by remember(state, itemCount, columns) {
         derivedStateOf {
             val layout = state.layoutInfo
             val visibleItems = layout.visibleItemsInfo
             val spacing = layout.mainAxisItemSpacing
+            var rowCount = 0
+            var rowHeightSum = 0
+            var lastRowY = Int.MIN_VALUE
+            var curRowMaxH = 0
+            for (i in visibleItems.indices) {
+                val item = visibleItems[i]
+                val y = item.offset.y
+                val h = item.size.height
+                if (y != lastRowY) {
+                    if (rowCount > 0) rowHeightSum += curRowMaxH
+                    lastRowY = y
+                    curRowMaxH = h
+                    rowCount++
+                } else if (h > curRowMaxH) {
+                    curRowMaxH = h
+                }
+            }
+            if (rowCount > 0) rowHeightSum += curRowMaxH
             val cols = if (columns > 0) {
                 columns
             } else {
-                val distinctRows = visibleItems.map { it.offset.y }.distinct().size.coerceAtLeast(1)
-                (visibleItems.size.toFloat() / distinctRows).roundToInt().coerceAtLeast(1)
+                (visibleItems.size.toFloat() / rowCount.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
             }
-            val rowStep = if (visibleItems.isNotEmpty()) {
-                val rowHeights = visibleItems.groupBy { it.offset.y }.values.map { row ->
-                    row.maxOf { it.size.height }
-                }
-                (rowHeights.average().toFloat() + spacing).coerceAtLeast(1f)
+            val rowStep = if (rowCount > 0) {
+                (rowHeightSum.toFloat() / rowCount + spacing).coerceAtLeast(1f)
             } else 1f
             val totalRows = ceil(itemCount.toFloat() / cols).coerceAtLeast(1f)
             val viewport = (layout.viewportEndOffset - layout.viewportStartOffset).coerceAtLeast(1)
@@ -137,37 +147,20 @@ fun BoxScope.GridFastScrollbar(
                 maxScrollPx = maxScrollPx,
                 totalCount = itemCount,
                 isScrolling = state.isScrollInProgress,
+                stepPx = rowStep,
+                cols = cols,
             )
         }
     }
 
     FastScrollbarImpl(
-        info = info,
+        info = metrics,
         onDispatchDelta = { deltaPx -> state.dispatchRawDelta(deltaPx) },
         onJumpToFraction = { f ->
-            val layout = state.layoutInfo
-            val visibleItems = layout.visibleItemsInfo
-            val spacing = layout.mainAxisItemSpacing
-            val cols = if (columns > 0) {
-                columns
-            } else {
-                val distinctRows = visibleItems.map { it.offset.y }.distinct().size.coerceAtLeast(1)
-                (visibleItems.size.toFloat() / distinctRows).roundToInt().coerceAtLeast(1)
-            }
-            val rowStep = if (visibleItems.isNotEmpty()) {
-                val rowHeights = visibleItems.groupBy { it.offset.y }.values.map { row ->
-                    row.maxOf { it.size.height }
-                }
-                (rowHeights.average().toFloat() + spacing).coerceAtLeast(1f)
-            } else 1f
-            val totalRows = ceil(itemCount.toFloat() / cols).coerceAtLeast(1f)
-            val viewport = (layout.viewportEndOffset - layout.viewportStartOffset).coerceAtLeast(1)
-            val totalContentPx = totalRows * rowStep + layout.beforeContentPadding + layout.afterContentPadding
-            val maxScrollPx = (totalContentPx - viewport).coerceAtLeast(0f)
-            val targetPx = f * maxScrollPx
-            val rowIdx = (targetPx / rowStep).toInt().coerceAtLeast(0)
-            val itemIdx = (rowIdx * cols).coerceIn(0, (itemCount - 1).coerceAtLeast(0))
-            val offsetPx = (targetPx - rowIdx * rowStep).roundToInt().coerceAtLeast(0)
+            val targetPx = f * metrics.maxScrollPx
+            val rowIdx = (targetPx / metrics.stepPx).toInt().coerceAtLeast(0)
+            val itemIdx = (rowIdx * metrics.cols).coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+            val offsetPx = (targetPx - rowIdx * metrics.stepPx).roundToInt().coerceAtLeast(0)
             scope.launch { state.scrollToItem(itemIdx, offsetPx) }
         },
         bubbleText = bubbleText,
@@ -181,6 +174,8 @@ private data class ScrollInfo(
     val maxScrollPx: Float,
     val totalCount: Int,
     val isScrolling: Boolean,
+    val stepPx: Float,
+    val cols: Int,
 )
 
 @Composable
@@ -224,6 +219,12 @@ private fun BoxScope.FastScrollbarImpl(
     val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
     val travelPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
     val thumbOffsetY = (fraction * travelPx).roundToInt()
+
+    val latestInfo by rememberUpdatedState(info)
+    val latestThumbHeightPx by rememberUpdatedState(thumbHeightPx)
+    val latestTravelPx by rememberUpdatedState(travelPx)
+    val latestOnDispatchDelta by rememberUpdatedState(onDispatchDelta)
+    val latestOnJumpToFraction by rememberUpdatedState(onJumpToFraction)
 
     val currentIndex = (fraction * (info.totalCount - 1).coerceAtLeast(0))
         .roundToInt()
@@ -270,32 +271,33 @@ private fun BoxScope.FastScrollbarImpl(
                 .fillMaxHeight()
                 .width(48.dp)
                 .onSizeChanged { trackHeightPx = it.height.coerceAtLeast(1) }
-                .pointerInput(info.totalCount, trackHeightPx, visible) {
+                .pointerInput(info.totalCount, visible) {
                     if (!visible && !dragging) return@pointerInput
                     detectVerticalDragGestures(
                         onDragStart = { start ->
                             dragging = true
-                            lockedMaxScrollPx = info.maxScrollPx.coerceAtLeast(1f)
-                            val f = ((start.y - thumbHeightPx / 2f) / travelPx).coerceIn(0f, 1f)
+                            val curInfo = latestInfo
+                            lockedMaxScrollPx = curInfo.maxScrollPx.coerceAtLeast(1f)
+                            val f = ((start.y - latestThumbHeightPx / 2f) / latestTravelPx).coerceIn(0f, 1f)
                             dragFraction = f
                             // If user grabbed far from the current thumb, jump smoothly to that spot first
-                            if (kotlin.math.abs(f - info.fraction) > 0.06f) {
-                                onJumpToFraction(f)
+                            if (kotlin.math.abs(f - curInfo.fraction) > 0.06f) {
+                                latestOnJumpToFraction(f)
                             }
                         },
                         onDragEnd = { dragging = false },
                         onDragCancel = { dragging = false },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
-                            val newF = (dragFraction + dragAmount / travelPx).coerceIn(0f, 1f)
+                            val newF = (dragFraction + dragAmount / latestTravelPx).coerceIn(0f, 1f)
                             val deltaF = newF - dragFraction
                             dragFraction = newF
                             if (newF <= 0.001f) {
-                                onJumpToFraction(0f)
+                                latestOnJumpToFraction(0f)
                             } else if (newF >= 0.999f) {
-                                onJumpToFraction(1f)
+                                latestOnJumpToFraction(1f)
                             } else if (deltaF != 0f) {
-                                onDispatchDelta(deltaF * lockedMaxScrollPx)
+                                latestOnDispatchDelta(deltaF * lockedMaxScrollPx)
                             }
                         },
                     )

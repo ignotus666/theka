@@ -4,6 +4,7 @@ import android.app.Application
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +84,6 @@ sealed interface Screen {
 }
 
 data class OperationState(val title: String, val detail: String = "", val progress: Float? = null)
-data class Clipboard(val files: List<File>, val move: Boolean)
 data class PasswordPrompt(val archive: File, val toFolder: Boolean, val wrongPassword: Boolean)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -109,8 +109,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val operation = _operation.asStateFlow()
     private var operationJob: Job? = null
 
-    var clipboard by mutableStateOf<Clipboard?>(null)
-        private set
     var passwordPrompt by mutableStateOf<PasswordPrompt?>(null)
         private set
 
@@ -171,8 +169,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var recentDestinations by mutableStateOf(settings.recentDestinations)
         private set
-    var lastPillDirection by mutableStateOf(0)
-        private set
     var trashEntries by mutableStateOf<List<TrashEntry>>(emptyList())
         private set
 
@@ -193,15 +189,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var homeLoading by mutableStateOf(false)
         private set
 
-    val mediaFolders: List<MediaFolder>
-        get() {
-            val cmp: Comparator<MediaFolder> = when (homeSortOrder.by) {
-                HomeSortBy.DATE -> compareBy<MediaFolder> { it.lastModified }.thenBy(NaturalOrder) { it.name }
-                HomeSortBy.NAME -> compareBy(NaturalOrder) { it.name }
-                HomeSortBy.COUNT -> compareBy<MediaFolder> { it.count }.thenBy(NaturalOrder) { it.name }
-            }
-            return rawMediaFolders.sortedWith(if (homeSortOrder.ascending) cmp else cmp.reversed())
+    val mediaFolders: List<MediaFolder> by derivedStateOf {
+        val cmp: Comparator<MediaFolder> = when (homeSortOrder.by) {
+            HomeSortBy.DATE -> compareBy<MediaFolder> { it.lastModified }.thenBy(NaturalOrder) { it.name }
+            HomeSortBy.NAME -> compareBy(NaturalOrder) { it.name }
+            HomeSortBy.COUNT -> compareBy<MediaFolder> { it.count }.thenBy(NaturalOrder) { it.name }
         }
+        rawMediaFolders.sortedWith(if (homeSortOrder.ascending) cmp else cmp.reversed())
+    }
 
     // ---- browser --------------------------------------------------------------------------
     var currentDir by mutableStateOf<File?>(null)
@@ -218,18 +213,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val scrollPositions = mutableMapOf<String, Int>()
     private var loadJob: Job? = null
 
-    val items: List<FileItem>
-        get() {
-            val q = query.trim()
-            val inGalleryMode = (screen as? Screen.Browser)?.galleryMode == true
-            val byType = if (inGalleryMode && galleryMediaOnly) {
-                rawItems.filter {
-                    it.isDirectory || it.category == FileCategory.IMAGE || it.category == FileCategory.VIDEO
-                }
-            } else rawItems
-            val filtered = if (q.isEmpty()) byType else byType.filter { it.name.contains(q, ignoreCase = true) }
-            return filtered.sortedWith(sortOrder)
-        }
+    val items: List<FileItem> by derivedStateOf {
+        val q = query.trim()
+        val inGalleryMode = (screen as? Screen.Browser)?.galleryMode == true
+        val byType = if (inGalleryMode && galleryMediaOnly) {
+            rawItems.filter {
+                it.isDirectory || it.category == FileCategory.IMAGE || it.category == FileCategory.VIDEO
+            }
+        } else rawItems
+        val filtered = if (q.isEmpty()) byType else byType.filter { it.name.contains(q, ignoreCase = true) }
+        filtered.sortedWith(sortOrder)
+    }
 
     // ---- media / recent -------------------------------------------------------------------
     var mediaItems by mutableStateOf<List<FileItem>>(emptyList())
@@ -291,8 +285,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- navigation -----------------------------------------------------------------------
 
-    fun openVolume(volume: StorageVolumeInfo) = openFolder(volume.root, volume)
-
     /** Opens [dir] in the browser, rooted at the volume containing it, pushing onto the history stack. */
     fun openFolder(dir: File, volume: StorageVolumeInfo? = null, galleryMode: Boolean = false) {
         val vol = volume ?: StorageVolumes.volumeFor(dir, volumes)
@@ -300,10 +292,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val browser = Screen.Browser(root, vol?.name ?: "Storage", dir, galleryMode = galleryMode)
         if (screen != browser) stack += browser
         loadFolderState(dir)
-    }
-
-    fun openStandardFolder(type: String) {
-        openFolder(Environment.getExternalStoragePublicDirectory(type))
     }
 
     fun showInFolder(file: File) {
@@ -507,13 +495,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.hiddenGalleryFolders = updated
         refreshHome()
         message("Folder restored to Gallery")
-    }
-
-    fun unhideAllGalleryFolders() {
-        hiddenGalleryFolders = emptySet()
-        settings.hiddenGalleryFolders = emptySet()
-        refreshHome()
-        message("Restored all hidden Gallery folders")
     }
 
     fun updateThemeMode(mode: ThemeMode) {
@@ -792,7 +773,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (curIdx < 0) return false
             val targetIdx = curIdx + delta
             if (targetIdx !in recentFilters.indices) return false
-            lastPillDirection = delta
             setMediaFilter(recentFilters[targetIdx])
             return true
         }
@@ -812,7 +792,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val targetIdx = cur + delta
         if (targetIdx !in galleryTargets.indices) return false
         val next = galleryTargets[targetIdx]
-        lastPillDirection = delta
         selection = emptySet()
         when (next) {
             Screen.Gallery -> {
@@ -840,9 +819,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openMedia(filter: MediaFilter, recent: Boolean) {
         val target = Screen.Media(filter, recent)
         if (screen == target) return
-        val fromIdx = pillIndexFor(screen)
-        val toIdx = pillIndexFor(target)
-        lastPillDirection = if (fromIdx >= 0 && toIdx >= 0) (if (toIdx > fromIdx) 1 else -1) else 0
         selection = emptySet()
         if (screen is Screen.Media && !isAtHome) {
             stack[stack.lastIndex] = target
@@ -970,7 +946,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun copyOrMoveTo(files: List<File>, destDir: File, move: Boolean) {
         if (files.isEmpty()) return
         selection = emptySet()
-        clipboard = null
         recordRecentDestination(destDir)
         runOperation(if (move) "Moving to ${destDir.name}" else "Copying to ${destDir.name}") { progress ->
             val created = FileOperations.transfer(files, destDir, move, progress)
@@ -987,7 +962,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val cleanName = folderName.trim()
         if (files.isEmpty() || cleanName.isEmpty()) return
         selection = emptySet()
-        clipboard = null
         runOperation(if (move) "Moving to $cleanName" else "Copying to $cleanName") { progress ->
             val parentCanonical = parentDir.canonicalPath
             files.forEach { src ->
@@ -1023,12 +997,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         stack += Screen.Collage(images)
     }
 
-    fun saveCollageBitmap(bitmap: android.graphics.Bitmap, destDir: File) {
+    fun saveCollage(destDir: File, render: () -> android.graphics.Bitmap) {
         runOperation("Saving collage") { _ ->
             destDir.mkdirs()
             val target = FileOperations.uniqueTarget(destDir, "Collage_${System.currentTimeMillis() % 100000}.jpg")
-            target.outputStream().use { os ->
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, os)
+            val bitmap = render()
+            try {
+                target.outputStream().use { os ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, os)
+                }
+            } finally {
+                bitmap.recycle()
             }
             scan(listOf(target))
             withContext(Dispatchers.Main) {
@@ -1371,30 +1350,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             FileOperations.delete(files, progress)
             scan(files)
             if (files.size == 1) "Deleted \"${files[0].name}\"" else "Deleted ${files.size} items"
-        }
-    }
-
-    fun setClipboard(files: List<File>, move: Boolean) {
-        clipboard = Clipboard(files, move)
-        selection = emptySet()
-        val what = if (files.size == 1) "\"${files[0].name}\"" else "${files.size} items"
-        message("$what ready to ${if (move) "move" else "copy"} — open a folder and tap Paste")
-    }
-
-    fun cancelClipboard() {
-        clipboard = null
-    }
-
-    fun paste() {
-        val clip = clipboard ?: return
-        val dest = currentDir ?: return
-        clipboard = null
-        recordRecentDestination(dest)
-        runOperation(if (clip.move) "Moving" else "Copying") { progress ->
-            val created = FileOperations.transfer(clip.files, dest, clip.move, progress)
-            scan(created + if (clip.move) clip.files else emptyList())
-            val n = clip.files.size
-            "${if (clip.move) "Moved" else "Copied"} ${if (n == 1) "1 item" else "$n items"}"
         }
     }
 

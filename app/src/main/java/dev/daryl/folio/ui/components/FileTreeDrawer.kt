@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -164,20 +165,22 @@ fun FileTreeDrawer(
         }
     }
 
-    val visibleNodes = remember(activeVolume, childrenCache.toMap(), expanded.toMap(), hasSubfoldersCache.toMap()) {
-        val root = activeVolume?.root ?: return@remember emptyList()
-        buildList {
-            fun walk(parent: File, depth: Int) {
-                val kids = childrenCache[parent.absolutePath] ?: return
-                for (kid in kids) {
-                    val path = kid.absolutePath
-                    val isExp = expanded[path] == true
-                    val hasSub = hasSubfoldersCache[path] ?: true
-                    add(TreeNode(kid, depth, isExp, hasSub))
-                    if (isExp) walk(kid, depth + 1)
+    val visibleNodes by remember(activeVolume, childrenCache, expanded, hasSubfoldersCache) {
+        derivedStateOf {
+            val root = activeVolume?.root ?: return@derivedStateOf emptyList()
+            buildList {
+                fun walk(parent: File, depth: Int) {
+                    val kids = childrenCache[parent.absolutePath] ?: return
+                    for (kid in kids) {
+                        val path = kid.absolutePath
+                        val isExp = expanded[path] == true
+                        val hasSub = hasSubfoldersCache[path] ?: true
+                        add(TreeNode(kid, depth, isExp, hasSub))
+                        if (isExp) walk(kid, depth + 1)
+                    }
                 }
+                walk(root, 0)
             }
-            walk(root, 0)
         }
     }
 

@@ -32,32 +32,26 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,18 +77,15 @@ import dev.daryl.folio.data.FileCategory
 import dev.daryl.folio.data.FileTypes
 import dev.daryl.folio.data.MediaFilter
 import dev.daryl.folio.data.PendingUpload
-import dev.daryl.folio.data.StorageVolumeInfo
 import dev.daryl.folio.data.TransferEvent
 import dev.daryl.folio.data.WifiTransferServer
 import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.Screen
+import dev.daryl.folio.ui.components.FolderPickerSheet
 import dev.daryl.folio.ui.components.QrCodeView
 import dev.daryl.folio.ui.components.formatSize
 import dev.daryl.folio.ui.t
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +102,7 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
     val events = remember { mutableStateListOf<TransferEvent>() }
     val pendingQueue = remember { mutableStateListOf<PendingUpload>() }
     var sharedVersion by remember { mutableIntStateOf(0) }
-    val mainScope = remember { CoroutineScope(Dispatchers.Main) }
+    val mainScope = rememberCoroutineScope()
 
     val server = remember(screen.sessionId) {
         WifiTransferServer(
@@ -573,11 +565,31 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
     }
 
     if (showFolderPicker) {
-        UploadFolderPickerSheet(
+        val quickFolders = remember(vm.volumes) {
+            buildList {
+                val std = listOf(
+                    "Downloads" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "Documents" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                    "Pictures" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "DCIM" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+                    "Music" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                    "Movies" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                )
+                std.forEach { (name, f) -> if (f.isDirectory) add(Triple(name, f, false)) }
+                vm.volumes.filter { it.root.isDirectory }.forEach { v ->
+                    add(Triple(v.name, v.root, v.isRemovable))
+                }
+            }
+        }
+        FolderPickerSheet(
+            title = t("Choose upload folder"),
+            quickSectionTitle = t("Quick folders"),
+            quickFolders = quickFolders,
             currentDir = uploadDir,
             recentDestinations = vm.recentDestinations,
             pinnedFolders = vm.pinnedFolders,
             volumes = vm.volumes,
+            quickFoldersFirst = false,
             onPick = { dir ->
                 uploadDir = dir
                 server.uploadDir = dir
@@ -587,215 +599,5 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
             },
             onDismiss = { showFolderPicker = false },
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun UploadFolderPickerSheet(
-    currentDir: File,
-    recentDestinations: List<String>,
-    pinnedFolders: List<String>,
-    volumes: List<StorageVolumeInfo>,
-    onPick: (File) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var browsingDir by remember { mutableStateOf<File?>(null) }
-
-    val quickFolders = remember(volumes) {
-        buildList {
-            val std = listOf(
-                "Downloads" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "Documents" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-                "Pictures" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "DCIM" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-                "Music" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                "Movies" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-            )
-            std.forEach { (name, f) -> if (f.isDirectory) add(Triple(name, f, false)) }
-            volumes.filter { it.root.isDirectory }.forEach { v ->
-                add(Triple(v.name, v.root, v.isRemovable))
-            }
-        }
-    }
-    val recentDirs = remember(recentDestinations) {
-        recentDestinations.map { File(it) }.filter { it.isDirectory }
-    }
-    val pinnedDirs = remember(pinnedFolders) {
-        pinnedFolders.map { File(it) }.filter { it.isDirectory }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp),
-        ) {
-            val activeBrowse = browsingDir
-            if (activeBrowse != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = {
-                        val parent = activeBrowse.parentFile
-                        val isVolumeRoot = volumes.any { it.root.absolutePath == activeBrowse.absolutePath }
-                        browsingDir = if (parent != null && !isVolumeRoot && parent.canRead()) parent else null
-                    }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Up")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            activeBrowse.name.ifEmpty { activeBrowse.absolutePath },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            activeBrowse.absolutePath,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(onClick = { onPick(activeBrowse) }) {
-                        Text(t("Use this folder"), fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-                val subdirs = remember(activeBrowse) {
-                    activeBrowse.listFiles()
-                        ?.filter { it.isDirectory && !it.name.startsWith(".") }
-                        ?.sortedBy { it.name.lowercase() }
-                        .orEmpty()
-                }
-                if (subdirs.isEmpty()) {
-                    Text(
-                        t("No subfolders"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                    )
-                } else {
-                    subdirs.forEach { sub ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { browsingDir = sub }
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(16.dp))
-                            Text(sub.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    t("Choose upload folder"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                )
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-                if (recentDirs.isNotEmpty()) {
-                    Text(t("Recent"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp))
-                    recentDirs.forEach { dir ->
-                        UploadFolderRow(
-                            name = dir.name.ifEmpty { dir.absolutePath },
-                            path = dir.absolutePath,
-                            icon = Icons.Rounded.History,
-                            selected = dir.absolutePath == currentDir.absolutePath,
-                            onSelect = { onPick(dir) },
-                            onBrowse = { browsingDir = dir },
-                        )
-                    }
-                }
-
-                if (pinnedDirs.isNotEmpty()) {
-                    Text(t("Pinned"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp))
-                    pinnedDirs.forEach { dir ->
-                        UploadFolderRow(
-                            name = dir.name.ifEmpty { dir.absolutePath },
-                            path = dir.absolutePath,
-                            icon = Icons.Rounded.PushPin,
-                            selected = dir.absolutePath == currentDir.absolutePath,
-                            onSelect = { onPick(dir) },
-                            onBrowse = { browsingDir = dir },
-                        )
-                    }
-                }
-
-                Text(t("Quick folders"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp))
-                quickFolders.forEach { (label, dir, isSd) ->
-                    UploadFolderRow(
-                        name = label,
-                        path = dir.absolutePath,
-                        icon = if (isSd) Icons.Rounded.SdCard else Icons.Rounded.Folder,
-                        selected = dir.absolutePath == currentDir.absolutePath,
-                        onSelect = { onPick(dir) },
-                        onBrowse = { browsingDir = dir },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UploadFolderRow(
-    name: String,
-    path: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onBrowse: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onSelect)
-            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                path,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = onBrowse) {
-            Icon(Icons.Rounded.ChevronRight, "Browse subfolders", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }

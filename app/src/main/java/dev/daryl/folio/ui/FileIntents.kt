@@ -15,6 +15,8 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import dev.daryl.folio.data.FileTypes
 import dev.daryl.folio.data.PhotoEditorEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 object FileIntents {
@@ -185,21 +187,26 @@ object FileIntents {
         }
     }
 
-    /** Re-encodes [file] without any EXIF / GPS / camera metadata and launches the Share sheet. */
-    fun shareWithoutExif(context: Context, file: File) {
-        val dir = File(context.cacheDir, "clean_share").apply {
-            if (exists()) listFiles()?.forEach { it.delete() } else mkdirs()
-        }
-        val clean = File(dir, file.nameWithoutExtension.ifEmpty { "photo" } + "_clean.jpg")
-        try {
-            val bmp = PhotoEditorEngine.decodeBitmap(file, maxDim = 4096)
-            try {
-                clean.outputStream().use { os -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, os) }
-            } finally {
-                bmp.recycle()
+    /** Re-encodes [file] without any EXIF / GPS / camera metadata off the main thread and launches the Share sheet. */
+    suspend fun shareWithoutExif(context: Context, file: File) {
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.cacheDir, "clean_share").apply {
+                    if (exists()) listFiles()?.forEach { it.delete() } else mkdirs()
+                }
+                val clean = File(dir, file.nameWithoutExtension.ifEmpty { "photo" } + "_clean.jpg")
+                val bmp = PhotoEditorEngine.decodeBitmap(file, maxDim = 4096)
+                try {
+                    clean.outputStream().use { os -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, os) }
+                } finally {
+                    bmp.recycle()
+                }
+                clean
             }
+        }
+        result.onSuccess { clean ->
             share(context, listOf(clean))
-        } catch (e: Throwable) {
+        }.onFailure { e ->
             Toast.makeText(context, "Couldn't strip EXIF: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }

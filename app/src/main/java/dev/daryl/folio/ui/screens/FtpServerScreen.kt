@@ -27,16 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Visibility
@@ -48,14 +44,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,14 +71,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.daryl.folio.data.FtpEvent
 import dev.daryl.folio.data.FtpServer
-import dev.daryl.folio.data.StorageVolumeInfo
 import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.Screen
+import dev.daryl.folio.ui.components.FolderPickerSheet
 import dev.daryl.folio.ui.t
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +92,7 @@ fun FtpServerScreen(vm: MainViewModel, screen: Screen.FtpServer) {
     var friendlyUrl by remember { mutableStateOf("ftp://theka.local:2121") }
     var clientCount by remember { mutableIntStateOf(0) }
     val events = remember { mutableStateListOf<FtpEvent>() }
-    val mainScope = remember { CoroutineScope(Dispatchers.Main) }
+    val mainScope = rememberCoroutineScope()
 
     val server = remember(screen.rootDir) {
         FtpServer(
@@ -447,11 +438,29 @@ fun FtpServerScreen(vm: MainViewModel, screen: Screen.FtpServer) {
     }
 
     if (showFolderPicker) {
-        FtpRootPickerSheet(
+        val quickFolders = remember(vm.volumes) {
+            buildList {
+                vm.volumes.filter { it.root.isDirectory }.forEach { v ->
+                    add(Triple(v.name, v.root, v.isRemovable))
+                }
+                val std = listOf(
+                    "Downloads" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "Documents" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                    "Pictures" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "DCIM" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+                )
+                std.forEach { (name, f) -> if (f.isDirectory) add(Triple(name, f, false)) }
+            }
+        }
+        FolderPickerSheet(
+            title = t("Choose FTP root folder"),
+            quickSectionTitle = t("Storage & quick folders"),
+            quickFolders = quickFolders,
             currentDir = rootDir,
             recentDestinations = vm.recentDestinations,
             pinnedFolders = vm.pinnedFolders,
             volumes = vm.volumes,
+            quickFoldersFirst = true,
             onPick = { dir ->
                 rootDir = dir
                 server.rootDir = dir
@@ -460,179 +469,5 @@ fun FtpServerScreen(vm: MainViewModel, screen: Screen.FtpServer) {
             },
             onDismiss = { showFolderPicker = false },
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FtpRootPickerSheet(
-    currentDir: File,
-    recentDestinations: List<String>,
-    pinnedFolders: List<String>,
-    volumes: List<StorageVolumeInfo>,
-    onPick: (File) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var browsingDir by remember { mutableStateOf<File?>(null) }
-    val quickFolders = remember(volumes) {
-        buildList {
-            volumes.filter { it.root.isDirectory }.forEach { v ->
-                add(Triple(v.name, v.root, v.isRemovable))
-            }
-            val std = listOf(
-                "Downloads" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "Documents" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-                "Pictures" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "DCIM" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            )
-            std.forEach { (name, f) -> if (f.isDirectory) add(Triple(name, f, false)) }
-        }
-    }
-    val pinnedDirs = remember(pinnedFolders) {
-        pinnedFolders.map { File(it) }.filter { it.isDirectory }
-    }
-    val recentDirs = remember(recentDestinations) {
-        recentDestinations.map { File(it) }.filter { it.isDirectory }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp),
-        ) {
-            val activeBrowse = browsingDir
-            if (activeBrowse != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = {
-                        val parent = activeBrowse.parentFile
-                        val isVolumeRoot = volumes.any { it.root.absolutePath == activeBrowse.absolutePath }
-                        browsingDir = if (parent != null && !isVolumeRoot && parent.canRead()) parent else null
-                    }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Up")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            activeBrowse.name.ifEmpty { activeBrowse.absolutePath },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            activeBrowse.absolutePath,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(onClick = { onPick(activeBrowse) }) {
-                        Text(t("Use this folder"), fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                val subdirs = remember(activeBrowse) {
-                    activeBrowse.listFiles()
-                        ?.filter { it.isDirectory && !it.name.startsWith(".") }
-                        ?.sortedBy { it.name.lowercase() }
-                        .orEmpty()
-                }
-                if (subdirs.isEmpty()) {
-                    Text(
-                        t("No subfolders"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                    )
-                } else {
-                    subdirs.forEach { sub ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { browsingDir = sub }
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(16.dp))
-                            Text(sub.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    t("Choose FTP root folder"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                )
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-                Text(t("Storage & quick folders"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp))
-                quickFolders.forEach { (label, dir, isSd) ->
-                    FtpRootRow(label, dir.absolutePath, if (isSd) Icons.Rounded.SdCard else Icons.Rounded.Folder, dir.absolutePath == currentDir.absolutePath, { onPick(dir) }, { browsingDir = dir })
-                }
-
-                if (pinnedDirs.isNotEmpty()) {
-                    Text(t("Pinned"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp))
-                    pinnedDirs.forEach { dir ->
-                        FtpRootRow(dir.name.ifEmpty { dir.absolutePath }, dir.absolutePath, Icons.Rounded.PushPin, dir.absolutePath == currentDir.absolutePath, { onPick(dir) }, { browsingDir = dir })
-                    }
-                }
-
-                if (recentDirs.isNotEmpty()) {
-                    Text(t("Recent"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp))
-                    recentDirs.forEach { dir ->
-                        FtpRootRow(dir.name.ifEmpty { dir.absolutePath }, dir.absolutePath, Icons.Rounded.History, dir.absolutePath == currentDir.absolutePath, { onPick(dir) }, { browsingDir = dir })
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FtpRootRow(
-    name: String,
-    path: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onBrowse: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onSelect)
-            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = onBrowse) {
-            Icon(Icons.Rounded.ChevronRight, "Browse subfolders", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }

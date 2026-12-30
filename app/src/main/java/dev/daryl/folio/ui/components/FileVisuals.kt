@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,14 +104,21 @@ fun FileThumbnail(item: FileItem, modifier: Modifier = Modifier, size: Dp = 44.d
 }
 
 @Composable
-fun formatSize(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
+fun formatSize(bytes: Long): String {
+    val context = LocalContext.current
+    return remember(context, bytes) { Formatter.formatShortFileSize(context, bytes) }
+}
 
 @Composable
-fun formatDate(millis: Long): String =
-    DateUtils.formatDateTime(
-        LocalContext.current, millis,
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME
-    )
+fun formatDate(millis: Long): String {
+    val context = LocalContext.current
+    return remember(context, millis) {
+        DateUtils.formatDateTime(
+            context, millis,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME
+        )
+    }
+}
 
 @Composable
 fun itemSubtitle(item: FileItem): String {

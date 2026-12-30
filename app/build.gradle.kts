@@ -86,9 +86,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
 
-    // Thumbnails for images and videos
+    // Thumbnails for images (videos use ThumbnailUtils via LocalThumbnailFetcher)
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("io.coil-kt:coil-video:2.7.0")
 
     // Archives: zip (incl. password protected), 7z, tar.*, gz, bz2, xz, rar
     implementation("net.lingala.zip4j:zip4j:2.11.5")

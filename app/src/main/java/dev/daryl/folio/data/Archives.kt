@@ -63,6 +63,8 @@ object Archives {
     // ---- ZIP (zip4j: supports ZipCrypto + AES passwords) ----------------------------------
 
     private suspend fun extractZip(file: File, dest: File, password: String?, progress: ProgressListener) {
+        val ctx = currentCoroutineContext()
+        val destCanon = dest.canonicalPath
         ZipFile(file).use { zip ->
             if (!zip.isValidZipFile) throw IOException("Not a valid zip file")
             if (zip.isEncrypted) {
@@ -71,10 +73,10 @@ object Archives {
             }
             val headers = zip.fileHeaders
             headers.forEachIndexed { i, header ->
-                currentCoroutineContext().ensureActive()
-                checkDiskSpace(dest)
+                ctx.ensureActive()
+                if ((i and 15) == 0) checkDiskSpace(dest)
                 progress(header.fileName.substringAfterLast('/'), i.toFloat() / headers.size)
-                safeResolve(dest, header.fileName) // zip-slip guard
+                safeResolve(dest, destCanon, header.fileName) // zip-slip guard
                 try {
                     zip.extractFile(header, dest.absolutePath)
                 } catch (e: ZipException) {
@@ -88,6 +90,8 @@ object Archives {
     // ---- 7z ----------------------------------------------------------------------------------
 
     private suspend fun extract7z(file: File, dest: File, password: String?, progress: ProgressListener) {
+        val ctx = currentCoroutineContext()
+        val destCanon = dest.canonicalPath
         val builder = SevenZFile.builder().setFile(file)
         if (!password.isNullOrEmpty()) builder.setPassword(password.toCharArray())
         val archive = try {
@@ -105,10 +109,10 @@ object Archives {
                 } catch (e: org.apache.commons.compress.PasswordRequiredException) {
                     throw PasswordRequiredException()
                 } ?: break
-                currentCoroutineContext().ensureActive()
-                checkDiskSpace(dest)
+                ctx.ensureActive()
+                if ((index and 15) == 0) checkDiskSpace(dest)
                 progress(entry.name.substringAfterLast('/'), index++.toFloat() / total)
-                val out = safeResolve(dest, entry.name)
+                val out = safeResolve(dest, destCanon, entry.name)
                 if (entry.isDirectory) {
                     out.mkdirs()
                     continue
@@ -138,6 +142,8 @@ object Archives {
     // ---- RAR (v1.5 – v4; RAR5 isn't supported by any pure-Java library) ------------------------
 
     private suspend fun extractRar(file: File, dest: File, password: String?, progress: ProgressListener) {
+        val ctx = currentCoroutineContext()
+        val destCanon = dest.canonicalPath
         val archive = try {
             Archive(file, password)
         } catch (e: UnsupportedRarV5Exception) {
@@ -147,11 +153,11 @@ object Archives {
             if (rar.isEncrypted && password.isNullOrEmpty()) throw PasswordRequiredException()
             val headers = rar.fileHeaders
             headers.forEachIndexed { i, header ->
-                currentCoroutineContext().ensureActive()
-                checkDiskSpace(dest)
+                ctx.ensureActive()
+                if ((i and 15) == 0) checkDiskSpace(dest)
                 val name = header.fileName.replace('\\', '/')
                 progress(name.substringAfterLast('/'), i.toFloat() / headers.size)
-                val out = safeResolve(dest, name)
+                val out = safeResolve(dest, destCanon, name)
                 if (header.isDirectory) {
                     out.mkdirs()
                 } else {
@@ -176,16 +182,19 @@ object Archives {
         progress: ProgressListener,
         wrap: (InputStream) -> InputStream,
     ) {
+        val ctx = currentCoroutineContext()
+        val destCanon = dest.canonicalPath
         val total = file.length().coerceAtLeast(1L)
         val counting = CountingInputStream(BufferedInputStream(file.inputStream(), 256 * 1024))
         TarArchiveInputStream(wrap(counting)).use { tar ->
             val buffer = ByteArray(128 * 1024)
+            var entryIndex = 0
             while (true) {
                 val entry = tar.nextEntry ?: break
-                currentCoroutineContext().ensureActive()
-                checkDiskSpace(dest)
+                ctx.ensureActive()
+                if ((entryIndex++ and 15) == 0) checkDiskSpace(dest)
                 progress(entry.name.substringAfterLast('/'), counting.count.toFloat() / total)
-                val out = safeResolve(dest, entry.name)
+                val out = safeResolve(dest, destCanon, entry.name)
                 when {
                     entry.isDirectory -> out.mkdirs()
                     entry.isSymbolicLink || entry.isLink -> Unit // skip links: not supported on shared storage
@@ -213,6 +222,7 @@ object Archives {
         progress: ProgressListener,
         wrap: (InputStream) -> InputStream,
     ) {
+        val ctx = currentCoroutineContext()
         val total = file.length().coerceAtLeast(1L)
         val counting = CountingInputStream(BufferedInputStream(file.inputStream(), 256 * 1024))
         val out = FileOperations.uniqueTarget(dest, baseName(file))
@@ -221,7 +231,7 @@ object Archives {
                 val buffer = ByteArray(128 * 1024)
                 var sinceCheck = 0L
                 while (true) {
-                    currentCoroutineContext().ensureActive()
+                    ctx.ensureActive()
                     val n = input.read(buffer)
                     if (n < 0) break
                     os.write(buffer, 0, n)
@@ -394,9 +404,8 @@ object Archives {
         }
     }
 
-    private fun safeResolve(dest: File, entryName: String): File {
+    private fun safeResolve(dest: File, destPath: String, entryName: String): File {
         val out = File(dest, entryName)
-        val destPath = dest.canonicalPath
         val outPath = out.canonicalPath
         if (outPath != destPath && !outPath.startsWith(destPath + File.separator)) {
             throw IOException("Blocked unsafe path in archive: $entryName")

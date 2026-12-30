@@ -54,7 +54,6 @@ data class SharedFileEntry(
 
 private class ActiveDownload(
     val entryId: String,
-    val name: String,
     val totalBytes: Long,
     val sentBytes: AtomicLong = AtomicLong(0L),
     val startedAtMs: Long = System.currentTimeMillis(),
@@ -466,7 +465,8 @@ class WifiTransferServer(
     private fun buildFilesJson(): String {
         val entries = sharedEntries.toList()
         val arr = entries.joinToString(",", "[", "]") { e ->
-            """{"id":"${e.id}","name":"${escapeJson(e.file.name)}","size":"${escapeJson(formatBytes(e.file.length()))}","bytes":${e.file.length()}}"""
+            val len = e.file.length()
+            """{"id":"${e.id}","name":"${escapeJson(e.file.name)}","size":"${escapeJson(formatBytes(len))}","bytes":$len}"""
         }
         val dest = escapeJson(uploadDir.name.ifEmpty { "Storage" })
         return """{"uiVer":$UI_VERSION,"dest":"$dest","files":$arr}"""
@@ -511,7 +511,7 @@ class WifiTransferServer(
         val file = entry.file
         val mime = FileTypes.mimeType(file)
         val encoded = URLEncoder.encode(file.name, "UTF-8").replace("+", "%20")
-        val asciiFallback = file.name.replace(Regex("[^\\x20-\\x7E]"), "_").replace("\"", "_")
+        val asciiFallback = file.name.replace(NON_ASCII_REGEX, "_").replace("\"", "_")
         val fileLen = file.length()
 
         // Support HTTP Range requests (pause/resume & multi-connection downloaders)
@@ -551,7 +551,7 @@ class WifiTransferServer(
         out.flush()
 
         val dlKey = "${entry.id}_${System.nanoTime()}"
-        val active = if (!partial) ActiveDownload(entry.id, file.name, fileLen, AtomicLong(startOffset)) else null
+        val active = if (!partial) ActiveDownload(entry.id, fileLen, AtomicLong(startOffset)) else null
         if (active != null) activeDownloads[dlKey] = active
         beginBulkTransfer()
         try {
@@ -583,7 +583,7 @@ class WifiTransferServer(
         val header = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename=\"Theka_files.zip\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         out.write(header.toByteArray(Charsets.UTF_8))
         val usedNames = HashSet<String>()
-        ZipOutputStream(out).use { zos ->
+        ZipOutputStream(BufferedOutputStream(out, 64 * 1024)).use { zos ->
             zos.setLevel(1) // fast streaming compression
             val buf = ByteArray(64 * 1024)
             for (f in files) {
@@ -636,8 +636,8 @@ ${if (error) "<div class='err'>Incorrect PIN — please try again</div>" else ""
             val rows = entries.joinToString("") { e ->
                 val name = escapeHtml(e.file.name)
                 val jsName = escapeHtml(escapeJson(e.file.name))
-                val size = formatBytes(e.file.length())
                 val len = e.file.length()
+                val size = formatBytes(len)
                 "<div class='row-wrap' id='row-${e.id}'><div class='row'><div class='meta'><div class='name'>$name</div><div class='size'>$size <span class='dl-stat' id='stat-${e.id}'></span></div></div><button type='button' class='btn' id='btn-${e.id}' onclick=\"triggerDownload('${e.id}','$jsName',$len)\">Download</button><button type='button' class='rm' title='Remove' onclick=\"removeItem('${e.id}')\">×</button></div><div class='bar dl-bar' id='bar-${e.id}' style='display:none'><div></div></div></div>"
             }
             val zipBtn = if (entries.size > 1) {
@@ -969,6 +969,8 @@ async function uploadAll(files){
 
     companion object {
         private const val UI_VERSION = 4
+        private val NON_ASCII_REGEX = Regex("[^\\x20-\\x7E]")
+        private val UNSAFE_FILENAME_REGEX = Regex("[\\x00-\\x1F:*?\"<>|]")
 
         private fun expandFiles(context: Context, input: List<File>): List<File> {
             val privateDir = context.filesDir.canonicalPath
@@ -1076,7 +1078,7 @@ async function uploadAll(files){
 
         private fun sanitizeFilename(raw: String): String {
             val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
-            return base.replace(Regex("[\\x00-\\x1F:*?\"<>|]"), "_").ifEmpty { "upload_${System.currentTimeMillis()}" }
+            return base.replace(UNSAFE_FILENAME_REGEX, "_").ifEmpty { "upload_${System.currentTimeMillis()}" }
         }
 
         private fun escapeHtml(s: String): String = s

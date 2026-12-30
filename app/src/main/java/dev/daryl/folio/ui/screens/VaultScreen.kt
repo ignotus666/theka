@@ -9,7 +9,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -72,10 +71,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -378,7 +379,7 @@ private fun VaultLockView(
     val context = LocalContext.current
     var pinInput by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
-    var lockoutSec by remember { mutableStateOf(((lockoutRemainingMs() + 999L) / 1000L).toInt()) }
+    var lockoutSec by remember { mutableIntStateOf(((lockoutRemainingMs() + 999L) / 1000L).toInt()) }
 
     LaunchedEffect(lockoutSec) {
         if (lockoutSec > 0) {
@@ -888,6 +889,7 @@ private fun PatternLockGrid(
     onPatternComplete: (List<Int>) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val latestOnComplete by rememberUpdatedState(onPatternComplete)
     val selected = remember { mutableStateListOf<Int>() }
     var currentFinger by remember { mutableStateOf<Offset?>(null) }
     val primary = MaterialTheme.colorScheme.primary
@@ -928,7 +930,7 @@ private fun PatternLockGrid(
                         val result = selected.toList()
                         currentFinger = null
                         selected.clear()
-                        if (result.isNotEmpty()) onPatternComplete(result)
+                        if (result.isNotEmpty()) latestOnComplete(result)
                     },
                     onDragCancel = {
                         currentFinger = null

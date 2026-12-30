@@ -18,7 +18,6 @@ import dev.daryl.folio.ui.FileIntents
 import dev.daryl.folio.ui.FilePrinter
 import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.t
-import java.io.File
 
 /** Holds which sheet / dialog is currently showing for file actions. */
 @Stable

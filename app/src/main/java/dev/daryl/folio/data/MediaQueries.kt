@@ -54,7 +54,7 @@ object MediaQueries {
         )
 
         @Suppress("DEPRECATION")
-        val projection = arrayOf(MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DATE_MODIFIED)
+        val projection = arrayOf(MediaStore.MediaColumns.DATA)
         val queryArgs = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
             putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
@@ -64,13 +64,21 @@ object MediaQueries {
         class Accum(val folder: File, var latest: FileItem, var count: Int, var lastModified: Long)
         val buckets = LinkedHashMap<String, Accum>()
         val seenFiles = HashSet<String>()
+        // Cache canonical parent resolution once per directory instead of per media file
+        val canonDirCache = HashMap<String, Pair<File, String>>()
 
-        fun normDirKey(dir: File): String =
-            (try { dir.canonicalPath } catch (_: Throwable) { dir.absolutePath }).lowercase(Locale.ROOT)
+        fun resolveParent(rawParent: File): Pair<File, String> {
+            val rawPath = rawParent.absolutePath
+            canonDirCache[rawPath]?.let { return it }
+            val canon = try { rawParent.canonicalFile } catch (_: Throwable) { rawParent }
+            val pair = canon to canon.absolutePath.lowercase(Locale.ROOT)
+            canonDirCache[rawPath] = pair
+            return pair
+        }
 
-        val normalizedHidden = hiddenFolders.map { path ->
-            normDirKey(File(path))
-        }.toHashSet()
+        val normalizedHidden = hiddenFolders.mapTo(HashSet(hiddenFolders.size)) { path ->
+            resolveParent(File(path)).second
+        }
 
         context.contentResolver.query(uri, projection, queryArgs, null)?.use { c ->
             while (c.moveToNext()) {
@@ -78,11 +86,11 @@ object MediaQueries {
                 if (!showHidden && path.contains("/.")) continue
                 val file = File(path)
                 if (!file.isFile) continue
-                val canonicalFile = try { file.canonicalFile } catch (_: Throwable) { file }
-                val fileKey = canonicalFile.absolutePath.lowercase(Locale.ROOT)
+                val rawParent = file.parentFile ?: continue
+                val (canonicalParent, key) = resolveParent(rawParent)
+                val canonicalFile = File(canonicalParent, file.name)
+                val fileKey = "$key/${file.name.lowercase(Locale.ROOT)}"
                 if (!seenFiles.add(fileKey)) continue
-                val canonicalParent = canonicalFile.parentFile ?: continue
-                val key = canonicalParent.absolutePath.lowercase(Locale.ROOT)
                 val existing = buckets[key]
                 if (existing != null) {
                     existing.count++
@@ -114,13 +122,12 @@ object MediaQueries {
                 while (c.moveToNext()) {
                     val path = c.getString(0) ?: continue
                     val file = File(path)
+                    val rawParent = file.parentFile ?: continue
+                    val (_, parentKey) = resolveParent(rawParent)
+                    if (!buckets.containsKey(parentKey)) continue
                     if (!file.isFile) continue
-                    val canonicalFile = try { file.canonicalFile } catch (_: Throwable) { file }
-                    if (!seenAudio.add(canonicalFile.absolutePath.lowercase(Locale.ROOT))) continue
-                    val parentKey = canonicalFile.parentFile?.absolutePath?.lowercase(Locale.ROOT) ?: continue
-                    if (buckets.containsKey(parentKey)) {
-                        map[parentKey] = (map[parentKey] ?: 0) + 1
-                    }
+                    if (!seenAudio.add("$parentKey/${file.name.lowercase(Locale.ROOT)}")) continue
+                    map[parentKey] = (map[parentKey] ?: 0) + 1
                 }
             }
             map

@@ -3,40 +3,29 @@ package dev.daryl.folio.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Environment
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -45,22 +34,17 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Unarchive
-import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -77,7 +61,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -85,10 +68,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
@@ -104,9 +85,7 @@ import androidx.compose.ui.unit.dp
 import dev.daryl.folio.data.FileItem
 import dev.daryl.folio.data.FileOperations
 import dev.daryl.folio.data.FileTypes
-import dev.daryl.folio.data.NaturalOrder
 import dev.daryl.folio.data.StorageVolumeInfo
-import dev.daryl.folio.data.StorageVolumes
 import dev.daryl.folio.ui.OperationState
 import dev.daryl.folio.ui.t
 import kotlinx.coroutines.Dispatchers
@@ -457,6 +436,17 @@ fun DetailsDialog(items: List<FileItem>, onDismiss: () -> Unit) {
     )
 }
 
+private const val HEX_DIGITS = "0123456789abcdef"
+
+private fun ByteArray.toHexString(): String {
+    val sb = StringBuilder(size * 2)
+    for (b in this) {
+        sb.append(HEX_DIGITS[(b.toInt() ushr 4) and 0xF])
+        sb.append(HEX_DIGITS[b.toInt() and 0xF])
+    }
+    return sb.toString()
+}
+
 private fun computeFileChecksums(file: File): Pair<String, String> = runCatching {
     val md5 = MessageDigest.getInstance("MD5")
     val sha = MessageDigest.getInstance("SHA-256")
@@ -469,8 +459,7 @@ private fun computeFileChecksums(file: File): Pair<String, String> = runCatching
             sha.update(buf, 0, n)
         }
     }
-    fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
-    md5.digest().toHex() to sha.digest().toHex()
+    md5.digest().toHexString() to sha.digest().toHexString()
 }.getOrDefault("Error" to "Error")
 
 @Composable
@@ -504,36 +493,19 @@ private fun DetailLine(label: String, value: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DestinationSheet(
-    itemCount: Int,
-    move: Boolean,
+fun FolderPickerSheet(
+    title: String,
+    quickSectionTitle: String,
+    quickFolders: List<Triple<String, File, Boolean>>,
+    currentDir: File,
     recentDestinations: List<String>,
     pinnedFolders: List<String>,
     volumes: List<StorageVolumeInfo>,
-    currentDir: File?,
-    showHidden: Boolean,
-    onPickFolder: (File) -> Unit,
-    onCreateFolderAndPick: (parentDir: File, folderName: String) -> Unit,
-    onBrowseManually: () -> Unit,
+    quickFoldersFirst: Boolean = false,
+    onPick: (File) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var pickingNewFolderParent by remember { mutableStateOf(false) }
-    var namingTarget by remember { mutableStateOf<Pair<File, String>?>(null) }
-
-    val quickFolders = remember(volumes) {
-        buildList {
-            val std = listOf(
-                "Downloads" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "Pictures" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "Documents" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-                "DCIM" to Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            )
-            std.forEach { (name, f) -> if (f.isDirectory) add(Triple(name, f, false)) }
-            volumes.filter { it.isRemovable && it.root.isDirectory }.forEach { v ->
-                add(Triple(v.name, v.root, true))
-            }
-        }
-    }
+    var browsingDir by remember { mutableStateOf<File?>(null) }
     val recentDirs = remember(recentDestinations) {
         recentDestinations.map { File(it) }.filter { it.isDirectory }
     }
@@ -545,527 +517,205 @@ fun DestinationSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        if (pickingNewFolderParent) {
-            CreateFolderLocationPicker(
-                volumes = volumes,
-                currentDir = currentDir,
-                showHidden = showHidden,
-                onBack = { pickingNewFolderParent = false },
-                onCreateHere = { dir, label -> namingTarget = dir to label },
-            )
-        } else {
-            Column(
-                Modifier
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp),
-            ) {
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+        ) {
+            val activeBrowse = browsingDir
+            if (activeBrowse != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = {
+                        val parent = activeBrowse.parentFile
+                        val isVolumeRoot = volumes.any { it.root.absolutePath == activeBrowse.absolutePath }
+                        browsingDir = if (parent != null && !isVolumeRoot && parent.canRead()) parent else null
+                    }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Up")
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            activeBrowse.name.ifEmpty { activeBrowse.absolutePath },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            activeBrowse.absolutePath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(onClick = { onPick(activeBrowse) }) {
+                        Text(t("Use this folder"), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+                val subdirs by produceState<List<File>?>(null, activeBrowse) {
+                    value = withContext(Dispatchers.IO) {
+                        activeBrowse.listFiles()
+                            ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                            ?.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                            .orEmpty()
+                    }
+                }
+                val list = subdirs
+                if (list != null && list.isEmpty()) {
+                    Text(
+                        t("No subfolders"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                    )
+                } else {
+                    list.orEmpty().forEach { sub ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { browsingDir = sub }
+                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(16.dp))
+                            Text(sub.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else {
                 Text(
-                    t("${if (move) "Move" else "Copy"} $itemCount item${if (itemCount == 1) "" else "s"} to…"),
+                    title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
 
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { pickingNewFolderParent = true }
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.CreateNewFolder, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(18.dp))
-                    Column {
-                        Text(
-                            t("Create new folder"),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            t(if (move) "Create a new folder and move here" else "Create a new folder and copy here"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                @Composable
+                fun QuickSection() {
+                    FolderPickerSectionHeader(quickSectionTitle)
+                    quickFolders.forEach { (label, dir, isSd) ->
+                        FolderPickerRow(
+                            name = label,
+                            path = dir.absolutePath,
+                            icon = if (isSd) Icons.Rounded.SdCard else Icons.Rounded.Folder,
+                            selected = dir.absolutePath == currentDir.absolutePath,
+                            onSelect = { onPick(dir) },
+                            onBrowse = { browsingDir = dir },
                         )
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
 
-                if (recentDirs.isNotEmpty()) {
-                    DestSectionHeader(t("Recent"))
-                    recentDirs.forEach { dir ->
-                        DestFolderRow(dir.name.ifEmpty { dir.absolutePath }, dir.parent ?: "", Icons.Rounded.History) {
-                            onPickFolder(dir)
-                        }
-                    }
-                }
-
-                if (pinnedDirs.isNotEmpty()) {
-                    DestSectionHeader(t("Pinned"))
-                    pinnedDirs.forEach { dir ->
-                        DestFolderRow(dir.name.ifEmpty { dir.absolutePath }, dir.parent ?: "", Icons.Rounded.PushPin) {
-                            onPickFolder(dir)
-                        }
-                    }
-                }
-
-                DestSectionHeader(t("Quick folders"))
-                quickFolders.forEach { (label, dir, isSd) ->
-                    DestFolderRow(label, dir.absolutePath, if (isSd) Icons.Rounded.SdCard else Icons.Rounded.Folder) {
-                        onPickFolder(dir)
-                    }
-                }
-
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onBrowseManually)
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(18.dp))
-                    Column {
-                        Text(t("Browse manually (Paste bar)"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
-                        Text(t("Navigate to any folder and tap Paste"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-    }
-
-    namingTarget?.let { (parentDir, locationLabel) ->
-        CreateFolderNameDialog(
-            parentDir = parentDir,
-            locationLabel = locationLabel,
-            onConfirm = { name ->
-                namingTarget = null
-                onCreateFolderAndPick(parentDir, name)
-            },
-            onDismiss = { namingTarget = null },
-        )
-    }
-}
-
-private data class PickerTreeNode(
-    val file: File,
-    val depth: Int,
-    val isExpanded: Boolean,
-    val hasSubfolders: Boolean,
-)
-
-private fun formatPickerLocation(dir: File, volume: StorageVolumeInfo?): String {
-    if (volume == null) return dir.absolutePath
-    val rootPath = volume.root.absolutePath
-    return when {
-        dir.absolutePath == rootPath -> volume.name
-        dir.absolutePath.startsWith("$rootPath/") ->
-            "${volume.name} / ${dir.absolutePath.removePrefix("$rootPath/").replace("/", " / ")}"
-        else -> dir.absolutePath
-    }
-}
-
-@Composable
-private fun CreateFolderLocationPicker(
-    volumes: List<StorageVolumeInfo>,
-    currentDir: File?,
-    showHidden: Boolean,
-    onBack: () -> Unit,
-    onCreateHere: (parentDir: File, locationLabel: String) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val initialVolume = remember(volumes, currentDir) {
-        currentDir?.let { StorageVolumes.volumeFor(it, volumes) } ?: volumes.firstOrNull()
-    }
-    var selectedVolumePath by remember(volumes) {
-        mutableStateOf(initialVolume?.root?.absolutePath)
-    }
-    val activeVolume = volumes.firstOrNull { it.root.absolutePath == selectedVolumePath }
-        ?: volumes.firstOrNull()
-
-    var selectedDir by remember(selectedVolumePath) {
-        val root = activeVolume?.root
-        val initial = if (root != null && currentDir != null && currentDir.isDirectory &&
-            (currentDir.absolutePath == root.absolutePath ||
-                currentDir.absolutePath.startsWith(root.absolutePath + File.separator))
-        ) currentDir else root
-        mutableStateOf(initial)
-    }
-
-    val childrenCache = remember(selectedVolumePath, showHidden) {
-        mutableStateMapOf<String, List<File>>()
-    }
-    val hasSubfoldersCache = remember(selectedVolumePath, showHidden) {
-        mutableStateMapOf<String, Boolean>()
-    }
-    val expanded = remember(selectedVolumePath) {
-        mutableStateMapOf<String, Boolean>()
-    }
-
-    suspend fun loadSubfolders(dir: File): List<File> = withContext(Dispatchers.IO) {
-        dir.listFiles()
-            ?.asSequence()
-            ?.filter { it.isDirectory && (showHidden || !it.name.startsWith(".")) }
-            ?.sortedWith(compareBy(NaturalOrder) { it.name })
-            ?.toList()
-            ?: emptyList()
-    }
-
-    suspend fun probeChildren(folders: List<File>) = withContext(Dispatchers.IO) {
-        folders.forEach { folder ->
-            if (!hasSubfoldersCache.containsKey(folder.absolutePath)) {
-                val hasSub = folder.listFiles()?.any {
-                    it.isDirectory && (showHidden || !it.name.startsWith("."))
-                } == true
-                hasSubfoldersCache[folder.absolutePath] = hasSub
-            }
-        }
-    }
-
-    LaunchedEffect(activeVolume?.root?.absolutePath, showHidden) {
-        val root = activeVolume?.root ?: return@LaunchedEffect
-        val top = loadSubfolders(root)
-        childrenCache[root.absolutePath] = top
-        probeChildren(top)
-
-        // Auto-expand ancestor chain if pre-selected folder is inside root
-        val pre = selectedDir
-        if (pre != null && pre.absolutePath.startsWith(root.absolutePath + File.separator)) {
-            val ancestors = mutableListOf<File>()
-            var p = pre.parentFile
-            while (p != null && p.absolutePath != root.absolutePath &&
-                p.absolutePath.startsWith(root.absolutePath + File.separator)
-            ) {
-                ancestors.add(0, p)
-                p = p.parentFile
-            }
-            for (anc in ancestors) {
-                expanded[anc.absolutePath] = true
-                val subs = loadSubfolders(anc)
-                childrenCache[anc.absolutePath] = subs
-                probeChildren(subs)
-            }
-        }
-    }
-
-    fun toggleExpand(folder: File) {
-        val path = folder.absolutePath
-        if (expanded[path] == true) {
-            expanded[path] = false
-        } else {
-            expanded[path] = true
-            if (!childrenCache.containsKey(path)) {
-                scope.launch {
-                    val subs = loadSubfolders(folder)
-                    childrenCache[path] = subs
-                    probeChildren(subs)
-                }
-            }
-        }
-    }
-
-    val visibleNodes = remember(activeVolume, childrenCache.toMap(), expanded.toMap(), hasSubfoldersCache.toMap()) {
-        val root = activeVolume?.root ?: return@remember emptyList()
-        buildList {
-            fun walk(parent: File, depth: Int) {
-                val kids = childrenCache[parent.absolutePath] ?: return
-                for (kid in kids) {
-                    val path = kid.absolutePath
-                    val isExp = expanded[path] == true
-                    val hasSub = hasSubfoldersCache[path] ?: true
-                    add(PickerTreeNode(kid, depth, isExp, hasSub))
-                    if (isExp) walk(kid, depth + 1)
-                }
-            }
-            walk(root, 0)
-        }
-    }
-
-    Column(Modifier.navigationBarsPadding()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, t("Back"))
-            }
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    t("Create new folder"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    t("Choose where to create it"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        if (volumes.size > 1) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                volumes.forEach { volume ->
-                    val isVolSelected = volume.root.absolutePath == activeVolume?.root?.absolutePath
-                    val icon = when {
-                        volume.isUsb -> Icons.Rounded.Usb
-                        volume.isRemovable -> Icons.Rounded.SdCard
-                        else -> Icons.Rounded.PhoneAndroid
-                    }
-                    FilterChip(
-                        selected = isVolSelected,
-                        onClick = { selectedVolumePath = volume.root.absolutePath },
-                        leadingIcon = { Icon(icon, null, modifier = Modifier.size(18.dp)) },
-                        label = { Text(volume.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(Modifier.padding(top = 4.dp))
-
-        if (activeVolume != null) {
-            val rootSelected = selectedDir?.absolutePath == activeVolume.root.absolutePath
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (rootSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .clickable { selectedDir = activeVolume.root }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Rounded.FolderOpen,
-                    null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "${activeVolume.name} (${t("root")})",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (rootSelected) MaterialTheme.colorScheme.onSecondaryContainer
-                    else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (rootSelected) {
-                    Icon(
-                        Icons.Rounded.Check,
-                        null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 200.dp, max = 380.dp),
-            ) {
-                items(visibleNodes, key = { it.file.absolutePath }) { node ->
-                    val isSelected = selectedDir?.absolutePath == node.file.absolutePath
-                    val indent = (node.depth.coerceAtMost(6) * 16).dp
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 1.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                            .clickable {
-                                if (isSelected && node.hasSubfolders) {
-                                    toggleExpand(node.file)
-                                } else {
-                                    selectedDir = node.file
-                                }
-                            }
-                            .padding(start = 4.dp + indent, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (node.hasSubfolders) {
-                            IconButton(
-                                onClick = { toggleExpand(node.file) },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    if (node.isExpanded) Icons.Rounded.KeyboardArrowDown
-                                    else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = if (node.isExpanded) "Collapse" else "Expand",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else {
-                            Box(Modifier.size(32.dp))
-                        }
-                        Icon(
-                            if (node.isExpanded || isSelected) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
-                            contentDescription = null,
-                            tint = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            node.file.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
-                            else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (isSelected) {
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                Icons.Rounded.Check,
-                                null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
+                @Composable
+                fun PinnedSection() {
+                    if (pinnedDirs.isNotEmpty()) {
+                        FolderPickerSectionHeader(t("Pinned"))
+                        pinnedDirs.forEach { dir ->
+                            FolderPickerRow(
+                                name = dir.name.ifEmpty { dir.absolutePath },
+                                path = dir.absolutePath,
+                                icon = Icons.Rounded.PushPin,
+                                selected = dir.absolutePath == currentDir.absolutePath,
+                                onSelect = { onPick(dir) },
+                                onBrowse = { browsingDir = dir },
                             )
                         }
                     }
                 }
-            }
-        }
 
-        HorizontalDivider()
-        val chosen = selectedDir
-        val locationLabel = chosen?.let { formatPickerLocation(it, activeVolume) } ?: ""
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    t("Location"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    locationLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Button(
-                enabled = chosen != null,
-                onClick = { if (chosen != null) onCreateHere(chosen, locationLabel) },
-            ) {
-                Icon(Icons.Rounded.CreateNewFolder, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(t("Create here"))
+                @Composable
+                fun RecentSection() {
+                    if (recentDirs.isNotEmpty()) {
+                        FolderPickerSectionHeader(t("Recent"))
+                        recentDirs.forEach { dir ->
+                            FolderPickerRow(
+                                name = dir.name.ifEmpty { dir.absolutePath },
+                                path = dir.absolutePath,
+                                icon = Icons.Rounded.History,
+                                selected = dir.absolutePath == currentDir.absolutePath,
+                                onSelect = { onPick(dir) },
+                                onBrowse = { browsingDir = dir },
+                            )
+                        }
+                    }
+                }
+
+                if (quickFoldersFirst) {
+                    QuickSection()
+                    PinnedSection()
+                    RecentSection()
+                } else {
+                    RecentSection()
+                    PinnedSection()
+                    QuickSection()
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CreateFolderNameDialog(
-    parentDir: File,
-    locationLabel: String,
-    onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-
-    val trimmed = name.trim()
-    val errorText = when {
-        trimmed.isEmpty() -> null
-        trimmed.contains('/') || trimmed == "." || trimmed == ".." -> t("Invalid name")
-        File(parentDir, trimmed).exists() -> t("Folder already exists")
-        else -> null
-    }
-    val canCreate = trimmed.isNotEmpty() && errorText == null
-    val submit = { if (canCreate) onConfirm(trimmed) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.CreateNewFolder, null) },
-        title = { Text(t("New folder")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "${t("Location")}: $locationLabel",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    isError = errorText != null,
-                    placeholder = { Text(t("Folder name")) },
-                    supportingText = errorText?.let { err -> { Text(err) } },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = canCreate, onClick = submit) { Text(t("Create")) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(t("Cancel")) }
-        },
-    )
-}
-
-@Composable
-private fun DestSectionHeader(title: String) {
+private fun FolderPickerSectionHeader(title: String) {
     Text(
         title,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 24.dp, top = 10.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp),
     )
 }
 
 @Composable
-private fun DestFolderRow(name: String, path: String, icon: ImageVector, onClick: () -> Unit) {
+private fun FolderPickerRow(
+    name: String,
+    path: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onBrowse: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 11.dp),
+            .clickable(onClick = onSelect)
+            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(18.dp))
+        Icon(
+            icon,
+            null,
+            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (path.isNotEmpty()) {
-                Text(path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Text(
+                name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                path,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onBrowse) {
+            Icon(Icons.Rounded.ChevronRight, "Browse subfolders", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1081,7 +731,7 @@ fun NewDocumentDialog(
     val formats = listOf("txt", "md", "docx", "odt")
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.NoteAdd, null) },
+        icon = { Icon(Icons.AutoMirrored.Rounded.NoteAdd, null) },
         title = { Text(t("New document")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

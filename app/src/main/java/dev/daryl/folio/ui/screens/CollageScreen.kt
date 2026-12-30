@@ -146,18 +146,25 @@ fun CollageScreen(vm: MainViewModel, screen: Screen.Collage) {
         }
     }
 
-    val previewBitmap = remember(orderedItems, bitmaps, layout, aspect, spacing, cornerRadius, bgColor) {
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(orderedItems, bitmaps, layout, aspect, spacing, cornerRadius, bgColor) {
         val imgs = orderedItems.mapNotNull { bitmaps[it.path] }
-        if (imgs.size < 2) null
-        else renderCollage(
-            imgs,
-            layout,
-            aspect,
-            targetSize = 1200,
-            spacingPx = spacing,
-            cornerPx = cornerRadius,
-            bgArgb = bgColor.toArgb(),
-        )
+        if (imgs.size < 2) {
+            previewBitmap = null
+        } else {
+            val bgArgb = bgColor.toArgb()
+            previewBitmap = withContext(Dispatchers.Default) {
+                renderCollage(
+                    imgs,
+                    layout,
+                    aspect,
+                    targetSize = 1200,
+                    spacingPx = spacing,
+                    cornerPx = cornerRadius,
+                    bgArgb = bgArgb,
+                )
+            }
+        }
     }
 
     val screenCells = remember(previewBoxSize, orderedItems.size, layout, aspect, spacing) {
@@ -181,6 +188,9 @@ fun CollageScreen(vm: MainViewModel, screen: Screen.Collage) {
 
     val latestCells by rememberUpdatedState(screenCells)
     val latestItems by rememberUpdatedState(orderedItems)
+    val dragThumbPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 235 } }
+    val dragClipPath = remember { Path() }
+    val dragDstRect = remember { RectF() }
 
     val previewPane: @Composable (Modifier) -> Unit = { mod ->
         Column(
@@ -238,11 +248,12 @@ fun CollageScreen(vm: MainViewModel, screen: Screen.Collage) {
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                if (previewBitmap == null) {
+                val preview = previewBitmap
+                if (preview == null) {
                     CircularProgressIndicator()
                 } else {
                     Image(
-                        bitmap = previewBitmap.asImageBitmap(),
+                        bitmap = preview.asImageBitmap(),
                         contentDescription = "Collage preview",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
@@ -298,18 +309,14 @@ fun CollageScreen(vm: MainViewModel, screen: Screen.Collage) {
                                 val cardH = (srcCell.height * 0.72f).coerceIn(84.dp.toPx(), 160.dp.toPx())
                                 val left = dragPos.x - cardW / 2f
                                 val top = dragPos.y - cardH / 2f
-                                val dstF = RectF(left, top, left + cardW, top + cardH)
+                                dragDstRect.set(left, top, left + cardW, top + cardH)
                                 val srcR = centerCropRect(draggedBmp.width, draggedBmp.height, cardW / cardH.coerceAtLeast(1f))
                                 val native = drawContext.canvas.nativeCanvas
                                 native.save()
-                                val clipP = Path().apply { addRoundRect(dstF, rPx, rPx, Path.Direction.CW) }
-                                native.clipPath(clipP)
-                                native.drawBitmap(
-                                    draggedBmp,
-                                    srcR,
-                                    dstF,
-                                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 235 },
-                                )
+                                dragClipPath.reset()
+                                dragClipPath.addRoundRect(dragDstRect, rPx, rPx, Path.Direction.CW)
+                                native.clipPath(dragClipPath)
+                                native.drawBitmap(draggedBmp, srcR, dragDstRect, dragThumbPaint)
                                 native.restore()
                                 drawRoundRect(
                                     color = Color.White,
@@ -418,18 +425,24 @@ fun CollageScreen(vm: MainViewModel, screen: Screen.Collage) {
                 onClick = {
                     val imgs = orderedItems.mapNotNull { bitmaps[it.path] }
                     if (imgs.size >= 2) {
-                        val full = renderCollage(
-                            imgs,
-                            layout,
-                            aspect,
-                            targetSize = 2200,
-                            spacingPx = spacing * 1.8f,
-                            cornerPx = cornerRadius * 1.8f,
-                            bgArgb = bgColor.toArgb(),
-                        )
+                        val snapLayout = layout
+                        val snapAspect = aspect
+                        val snapSpacing = spacing * 1.8f
+                        val snapCorner = cornerRadius * 1.8f
+                        val snapBg = bgColor.toArgb()
                         val dest = orderedItems.firstOrNull()?.file?.parentFile
                             ?: File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Theka Collages")
-                        vm.saveCollageBitmap(full, dest)
+                        vm.saveCollage(dest) {
+                            renderCollage(
+                                imgs,
+                                snapLayout,
+                                snapAspect,
+                                targetSize = 2200,
+                                spacingPx = snapSpacing,
+                                cornerPx = snapCorner,
+                                bgArgb = snapBg,
+                            )
+                        }
                     }
                 },
             ) {

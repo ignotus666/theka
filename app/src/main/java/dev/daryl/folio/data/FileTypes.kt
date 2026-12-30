@@ -25,6 +25,7 @@ object FileTypes {
     fun extension(name: String): String = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
     fun archiveExtension(name: String): String? {
+        if ('.' !in name) return null
         val lower = name.lowercase(Locale.ROOT)
         return archiveExtensions.firstOrNull { lower.endsWith(".$it") }
     }
@@ -34,7 +35,7 @@ object FileTypes {
     fun category(file: File, isDir: Boolean = file.isDirectory): FileCategory {
         if (isDir) return FileCategory.FOLDER
         if (archiveExtension(file.name) != null) return FileCategory.ARCHIVE
-        return when (val ext = extension(file.name)) {
+        return when (extension(file.name)) {
             in image -> FileCategory.IMAGE
             in video -> FileCategory.VIDEO
             in audio -> FileCategory.AUDIO
@@ -43,7 +44,7 @@ object FileTypes {
             "apk", "apks", "xapk" -> FileCategory.APK
             in code -> FileCategory.CODE
             in text -> FileCategory.TEXT
-            else -> if (ext.isEmpty()) FileCategory.OTHER else FileCategory.OTHER
+            else -> FileCategory.OTHER
         }
     }
 

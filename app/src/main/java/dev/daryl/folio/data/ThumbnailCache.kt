@@ -48,7 +48,10 @@ class LocalThumbnailFetcher(
         if (cachedFile.isFile && cachedFile.length() > 0) {
             val bmp = BitmapFactory.decodeFile(cachedFile.absolutePath)
             if (bmp != null) {
-                cachedFile.setLastModified(System.currentTimeMillis())
+                val now = System.currentTimeMillis()
+                if (now - cachedFile.lastModified() > LRU_TOUCH_INTERVAL_MS) {
+                    cachedFile.setLastModified(now)
+                }
                 return DrawableResult(
                     drawable = BitmapDrawable(context.resources, bmp),
                     isSampled = true,
@@ -109,6 +112,7 @@ class LocalThumbnailFetcher(
     companion object {
         private const val THUMB_PX = 360
         private const val MAX_CACHE_BYTES = 100L * 1024L * 1024L // 100 MB
+        private const val LRU_TOUCH_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
 
         fun thumbCacheDir(context: Context): File =
             File(context.cacheDir, "thumb_cache").apply { if (!exists()) mkdirs() }
@@ -117,14 +121,20 @@ class LocalThumbnailFetcher(
         fun trimCache(context: Context) {
             val dir = thumbCacheDir(context)
             val files = dir.listFiles() ?: return
-            var total = files.sumOf { it.length() }
-            if (total <= MAX_CACHE_BYTES) return
-            files.sortBy { it.lastModified() }
+            var total = 0L
+            val entries = ArrayList<Triple<File, Long, Long>>(files.size)
             for (f in files) {
                 val len = f.length()
+                total += len
+                entries.add(Triple(f, f.lastModified(), len))
+            }
+            if (total <= MAX_CACHE_BYTES) return
+            entries.sortBy { it.second }
+            val target = MAX_CACHE_BYTES * 8 / 10
+            for ((f, _, len) in entries) {
                 if (f.delete()) {
                     total -= len
-                    if (total <= MAX_CACHE_BYTES * 8 / 10) break
+                    if (total <= target) break
                 }
             }
         }

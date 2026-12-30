@@ -23,6 +23,7 @@ object StorageAnalyzer {
     private const val MIN_DUPLICATE_SIZE = 100L * 1024L // 100 KB
 
     suspend fun analyze(roots: List<File>): StorageReport {
+        val ctx = currentCoroutineContext()
         val largeFiles = mutableListOf<FileItem>()
         val folderSizes = HashMap<String, Long>()
         val bySize = HashMap<Long, MutableList<File>>()
@@ -35,7 +36,7 @@ object StorageAnalyzer {
                         !(dir.name == "Android" && dir.parentFile == root)
                 }
                 .forEach { file ->
-                    currentCoroutineContext().ensureActive()
+                    ctx.ensureActive()
                     if (file.isFile) {
                         val len = file.length()
                         if (len >= LARGE_FILE_THRESHOLD) {
@@ -58,12 +59,14 @@ object StorageAnalyzer {
 
         // Confirm duplicates with fast partial hash (first 64 KB + last 64 KB + size)
         val duplicateGroups = mutableListOf<List<FileItem>>()
-        for ((_, candidates) in bySize) {
+        val hashBuf = ByteArray(64 * 1024)
+        val md = MessageDigest.getInstance("SHA-256")
+        for ((len, candidates) in bySize) {
             if (candidates.size < 2) continue
-            currentCoroutineContext().ensureActive()
+            ctx.ensureActive()
             val byHash = HashMap<String, MutableList<FileItem>>()
             for (f in candidates) {
-                val h = quickHash(f) ?: continue
+                val h = quickHash(f, len, md, hashBuf) ?: continue
                 byHash.getOrPut(h) { mutableListOf() }.add(FileItem.from(f, countChildren = false))
             }
             byHash.values.filter { it.size >= 2 }.forEach { group ->
@@ -81,10 +84,8 @@ object StorageAnalyzer {
         )
     }
 
-    private fun quickHash(file: File): String? = runCatching {
-        val md = MessageDigest.getInstance("SHA-256")
-        val len = file.length()
-        val buf = ByteArray(64 * 1024)
+    private fun quickHash(file: File, len: Long, md: MessageDigest, buf: ByteArray): String? = runCatching {
+        md.reset()
         java.io.RandomAccessFile(file, "r").use { raf ->
             val n1 = raf.read(buf)
             if (n1 > 0) md.update(buf, 0, n1)
@@ -94,6 +95,14 @@ object StorageAnalyzer {
                 if (n2 > 0) md.update(buf, 0, n2)
             }
         }
-        md.digest().joinToString("") { "%02x".format(it) }
+        val digest = md.digest()
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            sb.append(HEX[(b.toInt() ushr 4) and 0xF])
+            sb.append(HEX[b.toInt() and 0xF])
+        }
+        sb.toString()
     }.getOrNull()
+
+    private const val HEX = "0123456789abcdef"
 }

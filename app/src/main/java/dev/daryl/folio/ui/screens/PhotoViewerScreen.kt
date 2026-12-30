@@ -73,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -128,6 +129,7 @@ fun PhotoViewerScreen(
     snackbar: SnackbarHostState,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val photos = screen.photos
     if (photos.isEmpty()) {
         vm.back()
@@ -282,7 +284,7 @@ fun PhotoViewerScreen(
                                     leadingIcon = { Icon(Icons.Rounded.LocationOff, null) },
                                     onClick = {
                                         moreMenu = false
-                                        FileIntents.shareWithoutExif(context, currentItem.file)
+                                        scope.launch { FileIntents.shareWithoutExif(context, currentItem.file) }
                                     },
                                 )
                             }
@@ -737,6 +739,9 @@ private fun ZoomablePhoto(
             }
         val anim = animatedDrawable
         if (anim != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && anim is AnimatedImageDrawable) {
+            DisposableEffect(anim) {
+                onDispose { anim.stop() }
+            }
             AndroidView(
                 factory = { ctx ->
                     ImageView(ctx).apply {

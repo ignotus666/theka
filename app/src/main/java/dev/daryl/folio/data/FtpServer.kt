@@ -2,7 +2,6 @@ package dev.daryl.folio.data
 
 import android.content.Context
 import android.net.wifi.WifiManager
-import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.File
@@ -15,10 +14,11 @@ import java.io.PrintWriter
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -360,7 +360,7 @@ class FtpServer(
                                                     val entries = if (target.isDirectory) {
                                                         target.listFiles()
                                                             ?.filter { showHidden || !it.name.startsWith(".") }
-                                                            ?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase(Locale.getDefault()) })
+                                                            ?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                                                             .orEmpty()
                                                     } else {
                                                         listOf(target)
@@ -442,10 +442,10 @@ class FtpServer(
                                                 beginDataTransfer()
                                                 try {
                                                     dataSock.use { ds ->
-                                                        val inp = BufferedInputStream(ds.getInputStream(), 256 * 1024)
+                                                        val inp = ds.getInputStream()
                                                         val append = cmd == "APPE" || offset > 0L
                                                         BufferedOutputStream(FileOutputStream(f, append), 256 * 1024).use { bos ->
-                                                            val buf = ByteArray(128 * 1024)
+                                                            val buf = ByteArray(256 * 1024)
                                                             while (running.get()) {
                                                                 val n = inp.read(buf)
                                                                 if (n <= 0) break
@@ -590,12 +590,8 @@ class FtpServer(
         return virtualPath to target
     }
 
-    private fun formatMdtm(timeMs: Long): String {
-        val fmt = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return fmt.format(Date(timeMs))
-    }
+    private fun formatMdtm(timeMs: Long): String =
+        MDTM_FMT.format(Instant.ofEpochMilli(timeMs))
 
     private fun formatMlsLine(file: File, displayName: String): String {
         val type = if (file.isDirectory) "dir" else "file"
@@ -612,12 +608,19 @@ class FtpServer(
     private fun formatUnixListLine(file: File): String {
         val perms = if (file.isDirectory) "drwxr-xr-x" else "-rw-r--r--"
         val size = if (file.isDirectory) 0L else file.length()
+        val lastMod = file.lastModified()
         val sixMonthsAgo = System.currentTimeMillis() - 180L * 24 * 3600 * 1000
-        val dateFmt = if (file.lastModified() >= sixMonthsAgo) {
-            SimpleDateFormat("MMM dd HH:mm", Locale.US)
-        } else {
-            SimpleDateFormat("MMM dd  yyyy", Locale.US)
-        }
-        return "$perms 1 theka theka $size ${dateFmt.format(Date(file.lastModified()))} ${file.name}"
+        val fmt = if (lastMod >= sixMonthsAgo) UNIX_RECENT_FMT else UNIX_OLD_FMT
+        val formattedDate = fmt.format(Instant.ofEpochMilli(lastMod).atZone(ZoneId.systemDefault()))
+        return "$perms 1 theka theka $size $formattedDate ${file.name}"
+    }
+
+    companion object {
+        private val MDTM_FMT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyyMMddHHmmss", Locale.US).withZone(ZoneOffset.UTC)
+        private val UNIX_RECENT_FMT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("MMM dd HH:mm", Locale.US)
+        private val UNIX_OLD_FMT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("MMM dd  yyyy", Locale.US)
     }
 }

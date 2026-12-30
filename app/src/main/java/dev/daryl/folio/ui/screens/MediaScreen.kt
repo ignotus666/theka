@@ -5,13 +5,9 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
@@ -30,17 +26,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GridView
@@ -48,17 +45,14 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,7 +106,7 @@ import dev.daryl.folio.ui.components.pinchToResizeColumns
 import dev.daryl.folio.ui.t
 import java.util.Calendar
 
-private data class DayGroup(val title: String, val items: List<FileItem>, val largeTiles: Boolean)
+private data class DayGroup(val title: String, val items: List<FileItem>)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,8 +239,10 @@ fun MediaScreen(
                     )
                 }
                 else -> {
-                    val groups = if (screen.recent) groupByDay(pageItems)
-                    else listOf(DayGroup("", pageItems, largeTiles = false))
+                    val groups = remember(pageItems, screen.recent) {
+                        if (screen.recent) groupByDay(pageItems)
+                        else listOf(DayGroup("", pageItems))
+                    }
 
                     val totalEntries = groups.sumOf { (if (it.title.isNotEmpty()) 1 else 0) + it.items.size }
                     val topKey = groups.firstOrNull()?.title to pageItems.firstOrNull()?.path
@@ -516,7 +512,7 @@ fun MediaScreen(
                                     val activePageFilter = pageFilters.getOrNull(pagerState.currentPage) ?: screen.filter
                                     if (activePageFilter == MediaFilter.DOCUMENTS) {
                                         IconButton(onClick = { newDocDialog = true }) {
-                                            Icon(Icons.Rounded.NoteAdd, contentDescription = t("New document"))
+                                            Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = t("New document"))
                                         }
                                     }
                                     if (!isHome) {
@@ -596,8 +592,7 @@ fun MediaScreen(
                                         }
                                     }
                                 }
-                                items(pageFilters.indices.toList()) { idx ->
-                                    val f = pageFilters[idx]
+                                itemsIndexed(pageFilters) { idx, f ->
                                     FilterChip(
                                         selected = f == currentPageFilter,
                                         onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
@@ -653,6 +648,6 @@ private fun groupByDay(items: List<FileItem>): List<DayGroup> {
             else -> "Earlier"
         }
     }.map { (title, list) ->
-        DayGroup(title, list, largeTiles = title == "Today" || title == "Yesterday")
+        DayGroup(title, list)
     }
 }

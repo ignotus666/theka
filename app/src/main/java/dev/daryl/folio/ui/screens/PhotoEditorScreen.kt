@@ -2,9 +2,11 @@ package dev.daryl.folio.ui.screens
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
 import android.graphics.Rect as AndroidRect
+import android.graphics.Shader
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +45,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,7 +76,6 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -113,10 +115,12 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -313,7 +317,7 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
                 }
                 if (copied != null) {
                     val added = ImageOverlay(path = copied.absolutePath)
-                    edit = edit.copy(imageOverlays = edit.imageOverlays + added)
+                    commitEdit(edit.copy(imageOverlays = edit.imageOverlays + added))
                     selectedOverlayId = added.id
                 }
             }
@@ -389,17 +393,22 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
         }
     }
 
+    // Partition strokes by category so drawing Pen/Highlight/Shapes never re-runs Clone/Cutout/Blur bitmaps
+    val cloneStrokes = remember(edit.strokes) { edit.strokes.filter { it.mode == BrushMode.CLONE } }
+    val eraserStrokes = remember(edit.strokes) { edit.strokes.filter { it.mode == BrushMode.ERASER && it.points.isNotEmpty() } }
+    val pixelStrokes = remember(edit.strokes) { edit.strokes.filter { it.mode == BrushMode.PIXELATE } }
+
     // Live clone/heal preview bitmap whenever clone strokes exist
     val cloneBase = pixelAdjustedBitmap ?: warpedBitmap
-    val clonedBitmap = remember(cloneBase, edit.strokes) {
+    val clonedBitmap = remember(cloneBase, cloneStrokes) {
         val src = cloneBase ?: return@remember null
-        if (edit.strokes.none { it.mode == BrushMode.CLONE }) return@remember src
-        PhotoEditorEngine.applyCloneStrokes(src, edit.strokes)
+        if (cloneStrokes.isEmpty()) return@remember src
+        PhotoEditorEngine.applyCloneStrokes(src, cloneStrokes)
     }
 
     // Live cutout / background-blur / eraser preview bitmap whenever a cutout or eraser stroke exists
-    val hasEraserStrokes = remember(edit.strokes) { edit.strokes.any { it.mode == BrushMode.ERASER && it.points.isNotEmpty() } }
-    val cutoutPreviewBitmap = remember(clonedBitmap, edit.cutout, edit.strokes) {
+    val hasEraserStrokes = eraserStrokes.isNotEmpty()
+    val cutoutPreviewBitmap = remember(clonedBitmap, edit.cutout, eraserStrokes) {
         val src = clonedBitmap ?: return@remember null
         val c = edit.cutout
         val afterCutout = if (c != null && c.points.size >= 3) {
@@ -409,17 +418,16 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
                 PhotoEditorEngine.applyCutoutMask(src, c, trimToBounds = false)
             }
         } else null
-        if (hasEraserStrokes) {
-            PhotoEditorEngine.applyEraserStrokes(afterCutout ?: src, edit.strokes)
+        if (eraserStrokes.isNotEmpty()) {
+            PhotoEditorEngine.applyEraserStrokes(afterCutout ?: src, eraserStrokes)
         } else {
             afterCutout
         }
     }
 
     // Live pixelated preview bitmap whenever pixelate strokes exist
-    val pixelateOverlayBitmap = remember(clonedBitmap, edit.strokes) {
+    val pixelateOverlayBitmap = remember(clonedBitmap, pixelStrokes) {
         val src = clonedBitmap ?: return@remember null
-        val pixelStrokes = edit.strokes.filter { it.mode == BrushMode.PIXELATE }
         if (pixelStrokes.isEmpty()) return@remember null
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         PhotoEditorEngine.drawPixelateStrokes(AndroidCanvas(out), src, pixelStrokes)
@@ -606,10 +614,8 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
                                     activeBlurShape = blurShape,
                                     activeBrushColor = brushColor,
                                     activeBrushSize = brushSize,
-                                    drawEnabled = false,
                                     textDragEnabled = tab == EditorTab.TEXT,
                                     overlayEditEnabled = tab == EditorTab.OVERLAY,
-                                    onAddStroke = { stroke -> commitEdit(edit.copy(strokes = edit.strokes + stroke)) },
                                     onMoveText = { id, nx, ny ->
                                         edit = edit.copy(
                                             texts = edit.texts.map { if (it.id == id) it.copy(x = nx, y = ny) else it }
@@ -1320,15 +1326,13 @@ private fun EditorOverlaysCanvas(
     edit: PhotoEditState,
     overlayBitmaps: Map<String, Bitmap>,
     selectedOverlayId: String?,
-    activeStrokePoints: MutableList<NormPoint>,
+    activeStrokePoints: List<NormPoint>,
     activeBrushMode: BrushMode,
     activeBlurShape: BlurShape,
     activeBrushColor: Color,
     activeBrushSize: Float,
-    drawEnabled: Boolean,
     textDragEnabled: Boolean,
     overlayEditEnabled: Boolean,
-    onAddStroke: (DrawStroke) -> Unit,
     onMoveText: (id: String, x: Float, y: Float) -> Unit,
     onTapText: (TextOverlay) -> Unit,
     onSelectOverlay: (String?) -> Unit,
@@ -1342,11 +1346,6 @@ private fun EditorOverlaysCanvas(
     val latestOnTapText by rememberUpdatedState(onTapText)
     val latestOnSelectOverlay by rememberUpdatedState(onSelectOverlay)
     val latestOnTransformOverlay by rememberUpdatedState(onTransformOverlay)
-
-    fun toNorm(pos: Offset): NormPoint = NormPoint(
-        x = ((pos.x - imageRect.left) / imageRect.width).coerceIn(0f, 1f),
-        y = ((pos.y - imageRect.top) / imageRect.height).coerceIn(0f, 1f),
-    )
 
     fun hitTestOverlay(pos: Offset, overlays: List<ImageOverlay>): ImageOverlay? {
         return overlays.asReversed().firstOrNull { item ->
@@ -1377,7 +1376,7 @@ private fun EditorOverlaysCanvas(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val hit = hitTestOverlay(down.position, latestOverlays)
-                var activeId = hit?.id ?: latestSelectedOverlayId
+                val activeId = hit?.id ?: latestSelectedOverlayId
                 if (hit != null && hit.id != latestSelectedOverlayId) {
                     latestOnSelectOverlay(hit.id)
                 }
@@ -1386,8 +1385,7 @@ private fun EditorOverlaysCanvas(
                     val pan = event.calculatePan()
                     val zoom = event.calculateZoom()
                     val rot = event.calculateRotation()
-                    val id = activeId
-                    val cur = id?.let { target -> latestOverlays.firstOrNull { it.id == target } }
+                    val cur = activeId?.let { target -> latestOverlays.firstOrNull { it.id == target } }
                     if (cur != null && (pan != Offset.Zero || zoom != 1f || rot != 0f)) {
                         val nx = (cur.x + pan.x / imageRect.width).coerceIn(0.02f, 0.98f)
                         val ny = (cur.y + pan.y / imageRect.height).coerceIn(0.02f, 0.98f)
@@ -1398,38 +1396,6 @@ private fun EditorOverlaysCanvas(
                     }
                 } while (event.changes.any { it.pressed })
             }
-        }
-        drawEnabled -> Modifier.pointerInput(imageRect, activeBrushMode, activeBrushColor, activeBrushSize) {
-            detectDragGestures(
-                onDragStart = { start ->
-                    if (start.x in imageRect.left..imageRect.right && start.y in imageRect.top..imageRect.bottom) {
-                        activeStrokePoints.clear()
-                        activeStrokePoints.add(toNorm(start))
-                    }
-                },
-                onDragEnd = {
-                    if (activeStrokePoints.isNotEmpty()) {
-                        onAddStroke(
-                            DrawStroke(
-                                points = activeStrokePoints.toList(),
-                                colorArgb = activeBrushColor.toArgb(),
-                                widthFraction = activeBrushSize,
-                                mode = activeBrushMode,
-                            )
-                        )
-                        activeStrokePoints.clear()
-                    }
-                },
-                onDragCancel = { activeStrokePoints.clear() },
-                onDrag = { change, _ ->
-                    change.consume()
-                    val p = toNorm(change.position)
-                    val last = activeStrokePoints.lastOrNull()
-                    if (last == null || hypot(p.x - last.x, p.y - last.y) > 0.004f) {
-                        activeStrokePoints.add(p)
-                    }
-                },
-            )
         }
         textDragEnabled -> Modifier
             .pointerInput(imageRect) {
@@ -1514,25 +1480,19 @@ private fun EditorOverlaysCanvas(
         }
 
         // 2. Saved Pen & Highlighter strokes + live active stroke
-        val allStrokes = buildList {
-            addAll(edit.strokes)
-            if (activeStrokePoints.isNotEmpty()) {
-                add(
-                    DrawStroke(
-                        points = activeStrokePoints.toList(),
-                        colorArgb = activeBrushColor.toArgb(),
-                        widthFraction = activeBrushSize,
-                        mode = activeBrushMode,
-                        blurShape = activeBlurShape,
-                    )
-                )
-            }
-        }
-        for (stroke in allStrokes) {
-            if (stroke.points.isEmpty()) continue
+        val activeLiveStroke = if (activeStrokePoints.isNotEmpty()) {
+            DrawStroke(
+                points = activeStrokePoints.toList(),
+                colorArgb = activeBrushColor.toArgb(),
+                widthFraction = activeBrushSize,
+                mode = activeBrushMode,
+                blurShape = activeBlurShape,
+            )
+        } else null
+        fun drawOneStroke(stroke: DrawStroke, isLive: Boolean) {
+            if (stroke.points.isEmpty()) return
             val isPixelEraseOrClone = stroke.mode == BrushMode.PIXELATE || stroke.mode == BrushMode.ERASER || stroke.mode == BrushMode.CLONE
-            if (isPixelEraseOrClone && stroke !== allStrokes.lastOrNull()) continue
-            if (isPixelEraseOrClone && activeStrokePoints.isEmpty()) continue
+            if (isPixelEraseOrClone && !isLive) return
 
             val w = (stroke.widthFraction * minDim).coerceAtLeast(2f)
             val color = when (stroke.mode) {
@@ -1644,6 +1604,8 @@ private fun EditorOverlaysCanvas(
                 drawPath(path, color = color, style = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
+        for (stroke in edit.strokes) drawOneStroke(stroke, isLive = false)
+        if (activeLiveStroke != null) drawOneStroke(activeLiveStroke, isLive = true)
 
         // 3. Text overlays (rendered using the exact same Android Paint as export for 100% WYSIWYG)
         if (edit.texts.isNotEmpty()) {
@@ -1788,7 +1750,7 @@ private fun DrawControls(
                     maxLines = 1,
                 )
             }
-        } else if (mode != BrushMode.PIXELATE) {
+        } else {
             val isCustomColor = color !in PALETTE
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2046,8 +2008,7 @@ private fun CropControls(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(ratios.indices.toList()) { idx ->
-                val (label, ratio) = ratios[idx]
+            itemsIndexed(ratios) { idx, (label, ratio) ->
                 FilterChip(
                     selected = selectedRatio == idx,
                     onClick = {
@@ -2322,10 +2283,10 @@ private fun CropOverlay(
     onChange: (left: Float, top: Float, right: Float, bottom: Float) -> Unit,
 ) {
     var activeHandle by remember { mutableStateOf(DragHandle.NONE) }
-    var curLeft by remember { mutableStateOf(state.cropLeft) }
-    var curTop by remember { mutableStateOf(state.cropTop) }
-    var curRight by remember { mutableStateOf(state.cropRight) }
-    var curBottom by remember { mutableStateOf(state.cropBottom) }
+    var curLeft by remember { mutableFloatStateOf(state.cropLeft) }
+    var curTop by remember { mutableFloatStateOf(state.cropTop) }
+    var curRight by remember { mutableFloatStateOf(state.cropRight) }
+    var curBottom by remember { mutableFloatStateOf(state.cropBottom) }
     LaunchedEffect(state.cropLeft, state.cropTop, state.cropRight, state.cropBottom) {
         if (activeHandle == DragHandle.NONE) {
             curLeft = state.cropLeft
@@ -2487,26 +2448,29 @@ private fun fitRect(container: IntSize, imgW: Int, imgH: Int, insetPx: Float = 0
 
 @Composable
 private fun CheckerboardBackdrop(imageRect: Rect) {
+    val density = LocalDensity.current
+    val cellPx = with(density) { 10.dp.toPx().roundToInt().coerceAtLeast(2) }
+    val checkerBrush = remember(cellPx) {
+        val tileSize = cellPx * 2
+        val tile = Bitmap.createBitmap(tileSize, tileSize, Bitmap.Config.ARGB_8888)
+        val c = AndroidCanvas(tile)
+        val lightPaint = android.graphics.Paint().apply { color = 0xFF3A3D44.toInt() }
+        val darkPaint = android.graphics.Paint().apply { color = 0xFF25282E.toInt() }
+        val f = cellPx.toFloat()
+        val f2 = tileSize.toFloat()
+        c.drawRect(0f, 0f, f, f, lightPaint)
+        c.drawRect(f, f, f2, f2, lightPaint)
+        c.drawRect(f, 0f, f2, f, darkPaint)
+        c.drawRect(0f, f, f, f2, darkPaint)
+        ShaderBrush(BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT))
+    }
     Canvas(Modifier.fillMaxSize()) {
-        val cell = 10.dp.toPx()
-        val light = Color(0xFF3A3D44)
-        val dark = Color(0xFF25282E)
-        val cols = (imageRect.width / cell).toInt() + 1
-        val rows = (imageRect.height / cell).toInt() + 1
-        for (r in 0 until rows) {
-            val top = imageRect.top + r * cell
-            val h = (imageRect.bottom - top).coerceAtMost(cell)
-            if (h <= 0f) continue
-            for (c in 0 until cols) {
-                val left = imageRect.left + c * cell
-                val w = (imageRect.right - left).coerceAtMost(cell)
-                if (w <= 0f) continue
-                drawRect(
-                    color = if ((r + c) % 2 == 0) light else dark,
-                    topLeft = Offset(left, top),
-                    size = Size(w, h),
-                )
-            }
+        translate(left = imageRect.left, top = imageRect.top) {
+            drawRect(
+                brush = checkerBrush,
+                topLeft = Offset.Zero,
+                size = Size(imageRect.width, imageRect.height),
+            )
         }
     }
 }

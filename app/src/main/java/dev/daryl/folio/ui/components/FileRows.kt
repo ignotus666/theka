@@ -50,6 +50,10 @@ import dev.daryl.folio.data.FileItem
 import dev.daryl.folio.data.FileTypes
 import dev.daryl.folio.data.LocalThumb
 
+private val RowShape = RoundedCornerShape(16.dp)
+private val TileShapeCompact = RoundedCornerShape(10.dp)
+private val TileShapeNormal = RoundedCornerShape(14.dp)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileRow(
@@ -71,7 +75,7 @@ fun FileRow(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RowShape)
             .background(bg)
             .combinedClickable(
                 onClick = onClick,
@@ -136,7 +140,7 @@ fun FileTile(
     columns: Int = 3,
 ) {
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(if (columns >= 4) 10.dp else 14.dp)
+    val shape = if (columns >= 4) TileShapeCompact else TileShapeNormal
     val isMedia = FileTypes.hasThumbnail(item.category)
     val bg by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer

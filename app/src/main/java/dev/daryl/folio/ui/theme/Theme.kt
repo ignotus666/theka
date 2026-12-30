@@ -10,6 +10,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -125,46 +126,49 @@ fun FolioTheme(
         ThemeMode.DARK -> true
     }
     val context = LocalContext.current
-    val base = when (accentPalette) {
-        AccentPalette.DYNAMIC -> when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            else -> customScheme(dark, Color(0xFF2B5EA7), Color(0xFFABC7FF), Color(0xFFD7E3FF), Color(0xFF0B458E))
+    val colors = remember(dark, amoledBlack, accentPalette, fontColor) {
+        val base = when (accentPalette) {
+            AccentPalette.DYNAMIC -> when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                    if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                else -> customScheme(dark, Color(0xFF2B5EA7), Color(0xFFABC7FF), Color(0xFFD7E3FF), Color(0xFF0B458E))
+            }
+            AccentPalette.TEAL -> customScheme(dark, Color(0xFF0F766E), Color(0xFF5EEAD4), Color(0xFFCCFBF1), Color(0xFF115E59))
+            AccentPalette.COBALT -> customScheme(dark, Color(0xFF2563EB), Color(0xFF93C5FD), Color(0xFFDBEAFE), Color(0xFF1E40AF))
+            AccentPalette.CORAL -> customScheme(dark, Color(0xFFE11D48), Color(0xFFFDA4AF), Color(0xFFFFE4E6), Color(0xFF9F1239))
+            AccentPalette.VIOLET -> customScheme(dark, Color(0xFF7C3AED), Color(0xFFC4B5FD), Color(0xFFEDE9FE), Color(0xFF5B21B6))
+            AccentPalette.AMBER -> customScheme(dark, Color(0xFFB45309), Color(0xFFFCD34D), Color(0xFFFEF3C7), Color(0xFF78350F))
+            AccentPalette.FOREST -> customScheme(dark, Color(0xFF15803D), Color(0xFF86EFAC), Color(0xFFDCFCE7), Color(0xFF166534))
         }
-        AccentPalette.TEAL -> customScheme(dark, Color(0xFF0F766E), Color(0xFF5EEAD4), Color(0xFFCCFBF1), Color(0xFF115E59))
-        AccentPalette.COBALT -> customScheme(dark, Color(0xFF2563EB), Color(0xFF93C5FD), Color(0xFFDBEAFE), Color(0xFF1E40AF))
-        AccentPalette.CORAL -> customScheme(dark, Color(0xFFE11D48), Color(0xFFFDA4AF), Color(0xFFFFE4E6), Color(0xFF9F1239))
-        AccentPalette.VIOLET -> customScheme(dark, Color(0xFF7C3AED), Color(0xFFC4B5FD), Color(0xFFEDE9FE), Color(0xFF5B21B6))
-        AccentPalette.AMBER -> customScheme(dark, Color(0xFFB45309), Color(0xFFFCD34D), Color(0xFFFEF3C7), Color(0xFF78350F))
-        AccentPalette.FOREST -> customScheme(dark, Color(0xFF15803D), Color(0xFF86EFAC), Color(0xFFDCFCE7), Color(0xFF166534))
-    }
 
-    val surfaceColors = if (dark && amoledBlack) {
-        base.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0B0B0B),
-            surfaceContainer = Color(0xFF121212),
-            surfaceContainerHigh = Color(0xFF1A1A1A),
-            surfaceContainerHighest = Color(0xFF222222),
-        )
-    } else base
+        val surfaceColors = if (dark && amoledBlack) {
+            base.copy(
+                background = Color.Black,
+                surface = Color.Black,
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xFF0B0B0B),
+                surfaceContainer = Color(0xFF121212),
+                surfaceContainerHigh = Color(0xFF1A1A1A),
+                surfaceContainerHighest = Color(0xFF222222),
+            )
+        } else base
 
-    val colors = if (fontColor == FontColorChoice.DEFAULT) {
-        surfaceColors
-    } else {
-        val textMain = fontColor.swatchColor(dark, surfaceColors.primary)
-        surfaceColors.copy(
-            onBackground = textMain,
-            onSurface = textMain,
-            onSurfaceVariant = textMain.copy(alpha = 0.72f),
-        )
+        if (fontColor == FontColorChoice.DEFAULT) {
+            surfaceColors
+        } else {
+            val textMain = fontColor.swatchColor(dark, surfaceColors.primary)
+            surfaceColors.copy(
+                onBackground = textMain,
+                onSurface = textMain,
+                onSurfaceVariant = textMain.copy(alpha = 0.72f),
+            )
+        }
     }
+    val typography = remember(fontChoice, fontScale) { scaledTypography(fontChoice, fontScale) }
 
     MaterialTheme(
         colorScheme = colors,
-        typography = scaledTypography(fontChoice, fontScale),
+        typography = typography,
         content = content,
     )
 }

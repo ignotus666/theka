@@ -45,10 +45,30 @@ object DocumentParser {
         file.isFile && FileTypes.extension(file.name) in editableExtensions
 
     fun wordStats(text: String): WordStats {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return WordStats(0, 0, 0)
-        val words = trimmed.split(Regex("\\s+")).count { it.isNotEmpty() }
-        val paragraphs = trimmed.split(Regex("\\n+")).count { it.isNotBlank() }
+        var words = 0
+        var paragraphs = 0
+        var inWord = false
+        var paraHasNonWs = false
+        for (i in 0 until text.length) {
+            val c = text[i]
+            if (c == '\n') {
+                inWord = false
+                if (paraHasNonWs) {
+                    paragraphs++
+                    paraHasNonWs = false
+                }
+            } else if (c.isWhitespace()) {
+                inWord = false
+            } else {
+                if (!inWord) {
+                    words++
+                    inWord = true
+                }
+                paraHasNonWs = true
+            }
+        }
+        if (paraHasNonWs) paragraphs++
+        if (words == 0) return WordStats(0, 0, 0)
         return WordStats(words, text.length, paragraphs)
     }
 
@@ -101,10 +121,10 @@ object DocumentParser {
                 else -> throw IOException("Editing .$ext isn't supported")
             }
             if (overwrite && target.exists() && !target.delete()) {
-                tmp.inputStream().use { input -> target.outputStream().use { it.write(input.readBytes()) } }
+                tmp.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
                 tmp.delete()
             } else if (!tmp.renameTo(target)) {
-                tmp.inputStream().use { input -> target.outputStream().use { it.write(input.readBytes()) } }
+                tmp.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
                 tmp.delete()
             }
             return target
@@ -498,16 +518,22 @@ object DocumentParser {
         return (idx - 1).coerceAtLeast(0)
     }
 
+    private val RTF_PAR = Regex("\\\\par\\b")
+    private val RTF_LINE = Regex("\\\\line\\b")
+    private val RTF_TAB = Regex("\\\\tab\\b")
+    private val RTF_HEX = Regex("\\\\'[0-9a-fA-F]{2}")
+    private val RTF_CTRL = Regex("\\\\[a-zA-Z]+-?\\d* ?")
+
     private fun parseRtf(file: File): List<DocBlock> {
         val raw = file.readText(Charsets.ISO_8859_1)
         val cleaned = raw
-            .replace(Regex("\\\\par\\b"), "\n")
-            .replace(Regex("\\\\line\\b"), "\n")
-            .replace(Regex("\\\\tab\\b"), "    ")
-            .replace(Regex("\\\\'[0-9a-fA-F]{2}")) { m ->
+            .replace(RTF_PAR, "\n")
+            .replace(RTF_LINE, "\n")
+            .replace(RTF_TAB, "    ")
+            .replace(RTF_HEX) { m ->
                 (m.value.substring(2).toIntOrNull(16) ?: 32).toChar().toString()
             }
-            .replace(Regex("\\\\[a-zA-Z]+-?\\d* ?"), "")
+            .replace(RTF_CTRL, "")
             .replace("{", "")
             .replace("}", "")
         return cleaned.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { DocBlock(it) }

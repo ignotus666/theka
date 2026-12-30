@@ -28,8 +28,6 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
@@ -57,8 +55,10 @@ class VaultManager(private val context: Context) {
     private val indexFile: File get() = File(vaultDir, "index.vlt")
 
     val authType: VaultAuthType
-        get() = runCatching { VaultAuthType.valueOf(prefs.getString("auth_type", null)!!) }
-            .getOrDefault(VaultAuthType.NONE)
+        get() {
+            val raw = prefs.getString("auth_type", null) ?: return VaultAuthType.NONE
+            return runCatching { VaultAuthType.valueOf(raw) }.getOrDefault(VaultAuthType.NONE)
+        }
 
     val isConfigured: Boolean get() = authType != VaultAuthType.NONE
 
@@ -121,20 +121,30 @@ class VaultManager(private val context: Context) {
 
     // ---- Android Keystore AES-256-GCM ------------------------------------------------------
 
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
     private fun getOrCreateKey(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        gen.init(spec)
-        return gen.generateKey()
+        cachedKey?.let { return it }
+        synchronized(this) {
+            cachedKey?.let { return it }
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val key = (ks.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
+                val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                val spec = KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                gen.init(spec)
+                gen.generateKey()
+            }
+            cachedKey = key
+            return key
+        }
     }
 
     private fun encryptStream(input: java.io.InputStream, output: java.io.OutputStream) {
@@ -143,11 +153,11 @@ class VaultManager(private val context: Context) {
         val dos = java.io.DataOutputStream(output)
         dos.write(CHUNK_MAGIC)
         val key = getOrCreateKey()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
         val buf = ByteArray(CHUNK_SIZE)
         while (true) {
             val n = input.read(buf)
             if (n <= 0) break
-            val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val iv = cipher.iv // 12 bytes
             val encrypted = cipher.doFinal(buf, 0, n)
@@ -168,6 +178,7 @@ class VaultManager(private val context: Context) {
             hr += n
         }
         val key = getOrCreateKey()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
         if (header.contentEquals(CHUNK_MAGIC)) {
             val dis = java.io.DataInputStream(input)
             val iv = ByteArray(12)
@@ -178,7 +189,6 @@ class VaultManager(private val context: Context) {
                 dis.readFully(iv)
                 val enc = ByteArray(len)
                 dis.readFully(enc)
-                val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
                 val plain = cipher.doFinal(enc)
                 output.write(plain)
@@ -195,7 +205,6 @@ class VaultManager(private val context: Context) {
             }
             val iv = header + restOfIv
             val ciphertext = input.readBytes()
-            val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             output.write(cipher.doFinal(ciphertext))
         }
@@ -570,15 +579,6 @@ class VaultManager(private val context: Context) {
         val spec = PBEKeySpec(password.toCharArray(), salt, 65_536, 256)
         val encoded = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
         return SecretKeySpec(encoded, "AES")
-    }
-
-    private fun writePasswordEncryptedBlock(dos: java.io.DataOutputStream, key: SecretKey, data: ByteArray) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val enc = cipher.doFinal(data)
-        dos.writeInt(enc.size)
-        dos.write(cipher.iv)
-        dos.write(enc)
     }
 
     private fun readPasswordEncryptedBlock(dis: java.io.DataInputStream, key: SecretKey): ByteArray {

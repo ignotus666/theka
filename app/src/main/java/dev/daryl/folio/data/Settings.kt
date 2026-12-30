@@ -62,12 +62,17 @@ enum class AppLanguage(val label: String, val tag: String) {
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("folio", Context.MODE_PRIVATE)
 
+    private inline fun <reified T : Enum<T>> getEnum(key: String, default: T): T {
+        val raw = prefs.getString(key, null) ?: return default
+        return runCatching { enumValueOf<T>(raw) }.getOrDefault(default)
+    }
+
     var showHidden: Boolean
         get() = prefs.getBoolean("show_hidden", false)
         set(v) = prefs.edit().putBoolean("show_hidden", v).apply()
 
     var viewMode: ViewMode
-        get() = runCatching { ViewMode.valueOf(prefs.getString("view_mode", null)!!) }.getOrDefault(ViewMode.LIST)
+        get() = getEnum("view_mode", ViewMode.LIST)
         set(v) = prefs.edit().putString("view_mode", v.name).apply()
 
     var gridColumns: Int
@@ -95,7 +100,7 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putInt("gallery_columns", v.coerceIn(2, 4)).apply()
 
     var themeMode: ThemeMode
-        get() = runCatching { ThemeMode.valueOf(prefs.getString("theme_mode", null)!!) }.getOrDefault(ThemeMode.SYSTEM)
+        get() = getEnum("theme_mode", ThemeMode.SYSTEM)
         set(v) = prefs.edit().putString("theme_mode", v.name).apply()
 
     var amoledBlack: Boolean
@@ -103,55 +108,55 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putBoolean("amoled_black", v).apply()
 
     var accentPalette: AccentPalette
-        get() = runCatching { AccentPalette.valueOf(prefs.getString("accent_palette", null)!!) }.getOrDefault(AccentPalette.DYNAMIC)
+        get() = getEnum("accent_palette", AccentPalette.DYNAMIC)
         set(v) = prefs.edit().putString("accent_palette", v.name).apply()
 
     var fontChoice: FontChoice
-        get() = runCatching { FontChoice.valueOf(prefs.getString("font_choice", null)!!) }.getOrDefault(FontChoice.SYSTEM)
+        get() = getEnum("font_choice", FontChoice.SYSTEM)
         set(v) = prefs.edit().putString("font_choice", v.name).apply()
 
     var fontScale: FontScaleOption
-        get() = runCatching { FontScaleOption.valueOf(prefs.getString("font_scale", null)!!) }.getOrDefault(FontScaleOption.DEFAULT)
+        get() = getEnum("font_scale", FontScaleOption.DEFAULT)
         set(v) = prefs.edit().putString("font_scale", v.name).apply()
 
     var fontColor: FontColorChoice
-        get() = runCatching { FontColorChoice.valueOf(prefs.getString("font_color", null)!!) }.getOrDefault(FontColorChoice.DEFAULT)
+        get() = getEnum("font_color", FontColorChoice.DEFAULT)
         set(v) = prefs.edit().putString("font_color", v.name).apply()
 
     var deleteBehavior: DeleteBehavior
-        get() = runCatching { DeleteBehavior.valueOf(prefs.getString("delete_behavior", null)!!) }.getOrDefault(DeleteBehavior.ASK)
+        get() = getEnum("delete_behavior", DeleteBehavior.ASK)
         set(v) = prefs.edit().putString("delete_behavior", v.name).apply()
 
     var navBarAutoHide: NavBarAutoHide
-        get() = runCatching { NavBarAutoHide.valueOf(prefs.getString("nav_bar_auto_hide", null)!!) }.getOrDefault(NavBarAutoHide.OFF)
+        get() = getEnum("nav_bar_auto_hide", NavBarAutoHide.OFF)
         set(v) = prefs.edit().putString("nav_bar_auto_hide", v.name).apply()
 
     var appLanguage: AppLanguage
-        get() = runCatching { AppLanguage.valueOf(prefs.getString("app_language", null)!!) }.getOrDefault(AppLanguage.SYSTEM)
+        get() = getEnum("app_language", AppLanguage.SYSTEM)
         set(v) = prefs.edit().putString("app_language", v.name).apply()
 
     var homeTab: HomeTab
-        get() = runCatching { HomeTab.valueOf(prefs.getString("home_tab", null)!!) }.getOrDefault(HomeTab.GALLERY)
+        get() = getEnum("home_tab", HomeTab.GALLERY)
         set(v) = prefs.edit().putString("home_tab", v.name).apply()
 
     var galleryViewMode: ViewMode
-        get() = runCatching { ViewMode.valueOf(prefs.getString("gallery_view_mode", null)!!) }.getOrDefault(ViewMode.GRID)
+        get() = getEnum("gallery_view_mode", ViewMode.GRID)
         set(v) = prefs.edit().putString("gallery_view_mode", v.name).apply()
 
     var recentViewMode: ViewMode
-        get() = runCatching { ViewMode.valueOf(prefs.getString("recent_view_mode", null)!!) }.getOrDefault(ViewMode.GRID)
+        get() = getEnum("recent_view_mode", ViewMode.GRID)
         set(v) = prefs.edit().putString("recent_view_mode", v.name).apply()
 
     var sortOrder: SortOrder
         get() = SortOrder(
-            by = runCatching { SortBy.valueOf(prefs.getString("sort_by", null)!!) }.getOrDefault(SortBy.NAME),
+            by = getEnum("sort_by", SortBy.NAME),
             ascending = prefs.getBoolean("sort_asc", true),
         )
         set(v) = prefs.edit().putString("sort_by", v.by.name).putBoolean("sort_asc", v.ascending).apply()
 
     var homeSortOrder: HomeSortOrder
         get() = HomeSortOrder(
-            by = runCatching { HomeSortBy.valueOf(prefs.getString("home_sort_by", null)!!) }.getOrDefault(HomeSortBy.DATE),
+            by = getEnum("home_sort_by", HomeSortBy.DATE),
             ascending = prefs.getBoolean("home_sort_asc", false),
         )
         set(v) = prefs.edit().putString("home_sort_by", v.by.name).putBoolean("home_sort_asc", v.ascending).apply()

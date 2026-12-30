@@ -8,23 +8,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,33 +31,26 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +61,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -85,6 +71,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,13 +81,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,7 +120,7 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
     val selectionMode = selection.isNotEmpty()
     var newFolderDialog by remember { mutableStateOf(false) }
     var newDocDialog by remember { mutableStateOf(false) }
-    var headerHeightPx by remember { mutableStateOf(0) }
+    var headerHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
 
     BackHandler { vm.back() }
@@ -151,44 +134,28 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            val clip = vm.clipboard
-            AnimatedContent(
-                targetState = when {
-                    selectionMode -> 2
-                    clip != null -> 1
-                    else -> 0
-                },
-                transitionSpec = {
-                    (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut())
-                },
-                label = "bottomBar",
-            ) { barMode ->
-                when (barMode) {
-                    2 -> {
-                        val selItems = selectedItems()
-                        val selImages = selItems.filter { it.category == FileCategory.IMAGE }
-                        val allFav = selection.isNotEmpty() && selection.all { it.absolutePath in vm.favorites }
-                        SelectionBottomBar(
-                            onCopy = { vm.openDestinationPicker(selection.toList(), move = false) },
-                            onCut = { vm.openDestinationPicker(selection.toList(), move = true) },
-                            onDelete = { dialogs.deleteItems = selItems },
-                            onShare = { FileIntents.share(context, selection.toList()) },
-                            onMoveToVault = { vm.moveToVault(selection.toList()) },
-                            onCompress = { dialogs.compressItems = selItems },
-                            onRename = selItems.singleOrNull()?.let { item -> { dialogs.renameItem = item } },
-                            onBatchRename = if (selection.size > 1) { { dialogs.batchRenameItems = selItems } } else null,
-                            onFavorite = { vm.toggleFavorites(selection.toList()) },
-                            allFavorites = allFav,
-                            onCollage = if (selImages.size in 2..6) { { vm.openCollage(selImages) } } else null,
-                            onDetails = { dialogs.detailsItems = selItems },
-                        )
-                    }
-                    1 -> if (clip != null) ClipboardBar(
-                        text = t("${clip.files.size} item${if (clip.files.size == 1) "" else "s"} to ${if (clip.move) "move" else "copy"}"),
-                        onCancel = vm::cancelClipboard,
-                        onPaste = vm::paste,
-                    )
-                }
+            AnimatedVisibility(
+                visible = selectionMode,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                val selItems = selectedItems()
+                val selImages = selItems.filter { it.category == FileCategory.IMAGE }
+                val allFav = selection.isNotEmpty() && selection.all { it.absolutePath in vm.favorites }
+                SelectionBottomBar(
+                    onCopy = { vm.openDestinationPicker(selection.toList(), move = false) },
+                    onCut = { vm.openDestinationPicker(selection.toList(), move = true) },
+                    onDelete = { dialogs.deleteItems = selItems },
+                    onShare = { FileIntents.share(context, selection.toList()) },
+                    onMoveToVault = { vm.moveToVault(selection.toList()) },
+                    onCompress = { dialogs.compressItems = selItems },
+                    onRename = selItems.singleOrNull()?.let { item -> { dialogs.renameItem = item } },
+                    onBatchRename = if (selection.size > 1) { { dialogs.batchRenameItems = selItems } } else null,
+                    onFavorite = { vm.toggleFavorites(selection.toList()) },
+                    allFavorites = allFav,
+                    onCollage = if (selImages.size in 2..6) { { vm.openCollage(selImages) } } else null,
+                    onDetails = { dialogs.detailsItems = selItems },
+                )
             }
         },
     ) { padding ->
@@ -459,7 +426,7 @@ private fun BrowserTopBar(
                 )
                 DropdownMenuItem(
                     text = { Text(t("New document")) },
-                    leadingIcon = { Icon(Icons.Rounded.NoteAdd, null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.NoteAdd, null) },
                     onClick = { onNewDoc(); moreMenu = false },
                 )
                 DropdownMenuItem(
@@ -558,25 +525,6 @@ private fun Breadcrumbs(root: File, rootName: String, dir: File, onNavigate: (Fi
                     color = if (last) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClipboardBar(text: String, onCancel: () -> Unit, onPaste: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onCancel) { Text("Cancel") }
-            Spacer(Modifier.width(8.dp))
-            FilledTonalButton(onClick = onPaste) {
-                Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Paste here")
             }
         }
     }
