@@ -112,7 +112,6 @@ import dev.daryl.folio.data.ViewMode
 import dev.daryl.folio.ui.FileIntents
 import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.Screen
-import dev.daryl.folio.ui.components.DestinationRequest
 import dev.daryl.folio.ui.components.FileDialogState
 import dev.daryl.folio.ui.components.FileRow
 import dev.daryl.folio.ui.components.FileTile
@@ -170,8 +169,8 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                         val selImages = selItems.filter { it.category == FileCategory.IMAGE }
                         val allFav = selection.isNotEmpty() && selection.all { it.absolutePath in vm.favorites }
                         SelectionBottomBar(
-                            onCopy = { dialogs.destinationRequest = DestinationRequest(selection.toList(), move = false) },
-                            onCut = { dialogs.destinationRequest = DestinationRequest(selection.toList(), move = true) },
+                            onCopy = { vm.openDestinationPicker(selection.toList(), move = false) },
+                            onCut = { vm.openDestinationPicker(selection.toList(), move = true) },
                             onDelete = { dialogs.deleteItems = selItems },
                             onShare = { FileIntents.share(context, selection.toList()) },
                             onMoveToVault = { vm.moveToVault(selection.toList()) },

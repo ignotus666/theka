@@ -60,6 +60,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -111,7 +112,7 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
     var sharedVersion by remember { mutableIntStateOf(0) }
     val mainScope = remember { CoroutineScope(Dispatchers.Main) }
 
-    val server = remember(screen.files, screen.uploadDir) {
+    val server = remember(screen.sessionId) {
         WifiTransferServer(
             context = context.applicationContext,
             initialFiles = screen.files,
@@ -128,10 +129,19 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
                 MediaScannerConnection.scanFile(context.applicationContext, arrayOf(file.absolutePath), null, null)
                 mainScope.launch { vm.refresh() }
             },
-            onSharedChanged = {
-                mainScope.launch { sharedVersion++ }
+            onSharedChanged = { remaining ->
+                mainScope.launch {
+                    sharedVersion++
+                    vm.syncWifiSharedFiles(remaining)
+                }
             },
         )
+    }
+
+    LaunchedEffect(screen.files) {
+        if (screen.files.isNotEmpty()) {
+            server.addSharedFiles(screen.files)
+        }
     }
 
     DisposableEffect(server, view) {
@@ -154,13 +164,13 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
         Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
     }
 
-    BackHandler { vm.back() }
+    BackHandler { vm.stopWifiTransfer() }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = { vm.back() }) {
+                    IconButton(onClick = { vm.stopWifiTransfer() }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
                     }
                 },
@@ -176,7 +186,7 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Button(
-                        onClick = { vm.back() },
+                        onClick = { vm.stopWifiTransfer() },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -469,7 +479,7 @@ fun WifiTransferScreen(vm: MainViewModel, screen: Screen.WifiTransfer) {
                                                         FileCategory.APK -> MediaFilter.APKS
                                                         else -> null
                                                     }
-                                                    vm.back()
+                                                    vm.stopWifiTransfer()
                                                     if (targetFilter != null) {
                                                         vm.openMedia(targetFilter, recent = false)
                                                     } else {

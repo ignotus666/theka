@@ -77,6 +77,7 @@ import dev.daryl.folio.ui.screens.PdfViewerScreen
 import dev.daryl.folio.ui.screens.PermissionScreen
 import dev.daryl.folio.ui.screens.PhotoEditorScreen
 import dev.daryl.folio.ui.screens.PhotoViewerScreen
+import dev.daryl.folio.ui.screens.PickDestinationScreen
 import dev.daryl.folio.ui.screens.SearchScreen
 import dev.daryl.folio.ui.screens.SettingsScreen
 import dev.daryl.folio.ui.screens.StorageAnalyzerScreen
@@ -171,7 +172,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleWifiShareIntent(intent: Intent?) {
-        val paths = intent?.getStringArrayListExtra(EXTRA_WIFI_SHARE_PATHS) ?: return
+        if (intent == null) return
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            intent.removeExtra(EXTRA_WIFI_SHARE_PATHS)
+            return
+        }
+        val paths = intent.getStringArrayListExtra(EXTRA_WIFI_SHARE_PATHS) ?: return
         intent.removeExtra(EXTRA_WIFI_SHARE_PATHS)
         val files = paths.map { java.io.File(it) }.filter { it.exists() }
         if (files.isNotEmpty()) {
@@ -426,6 +432,7 @@ private fun App(vm: MainViewModel) {
                     is Screen.DocumentViewer -> DocumentViewerScreen(vm, screen, snackbar)
                     is Screen.WifiTransfer -> WifiTransferScreen(vm, screen)
                     is Screen.FtpServer -> FtpServerScreen(vm, screen)
+                    is Screen.PickDestination -> PickDestinationScreen(vm, screen, snackbar)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package dev.daryl.folio.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,15 +10,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -42,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -173,131 +181,133 @@ fun FileTreeDrawer(
         }
     }
 
-    ModalDrawerSheet(modifier = Modifier.width(312.dp).fillMaxHeight()) {
-        Column(Modifier.fillMaxHeight().statusBarsPadding()) {
-            Text(
-                "Storage",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp),
-            )
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-            // Volume selector cards at the top of the drawer
-            Column(
-                Modifier.padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                volumes.forEach { volume ->
-                    val isSelected = volume.root.absolutePath == activeVolume?.root?.absolutePath
-                    val icon = when {
-                        volume.isUsb -> Icons.Rounded.Usb
-                        volume.isRemovable -> Icons.Rounded.SdCard
-                        else -> Icons.Rounded.PhoneAndroid
-                    }
-                    Surface(
-                        onClick = { selectedVolumePath = volume.root.absolutePath },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                icon, null,
-                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    volume.name,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { volume.usedFraction },
-                                    strokeCap = StrokeCap.Round,
-                                    modifier = Modifier.fillMaxWidth().height(4.dp),
-                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    gapSize = 0.dp,
-                                    drawStopIndicator = {},
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    "${formatSize(volume.freeBytes)} free of ${formatSize(volume.totalBytes)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+    val storageAndTools: @Composable () -> Unit = {
+        Text(
+            t("Storage"),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 20.dp, top = if (isLandscape) 10.dp else 16.dp, bottom = 8.dp),
+        )
 
-            Spacer(Modifier.height(8.dp))
-            // Quick tools row: Safe Vault, Trash, Storage Cleaner
-            Column(
-                Modifier.padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                DrawerToolRow(Icons.Rounded.Lock, t("Safe Vault"), highlighted = true, onClick = onOpenVault)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DrawerMiniTile(Icons.Rounded.WifiTethering, t("Wi-Fi"), Modifier.weight(1f), onOpenWifiTransfer)
-                    DrawerMiniTile(Icons.Rounded.Lan, t("FTP"), Modifier.weight(1f), onOpenFtpServer)
+        // Volume selector cards at the top of the drawer
+        Column(
+            Modifier.padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            volumes.forEach { volume ->
+                val isSelected = volume.root.absolutePath == activeVolume?.root?.absolutePath
+                val icon = when {
+                    volume.isUsb -> Icons.Rounded.Usb
+                    volume.isRemovable -> Icons.Rounded.SdCard
+                    else -> Icons.Rounded.PhoneAndroid
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DrawerMiniTile(Icons.Rounded.DeleteOutline, t("Trash"), Modifier.weight(1f), onOpenTrash)
-                    DrawerMiniTile(Icons.Rounded.CleaningServices, t("Cleaner"), Modifier.weight(1f), onOpenCleaner)
-                    DrawerMiniTile(Icons.Rounded.Settings, t("Settings"), Modifier.weight(1f), onOpenSettings)
-                }
-            }
-
-            if (pinnedFolders.isNotEmpty()) {
-                Text(
-                    t("Pinned"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp),
-                )
-                pinnedFolders.forEach { path ->
-                    val folder = File(path)
+                Surface(
+                    onClick = { selectedVolumePath = volume.root.absolutePath },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 1.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelectFolder(folder, null) }
-                            .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.PushPin, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            folder.name.ifEmpty { path },
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                        Icon(
+                            icon, null,
+                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
                         )
-                        IconButton(onClick = { onUnpinFolder(path) }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.Close, "Unpin", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                volume.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { volume.usedFraction },
+                                strokeCap = StrokeCap.Round,
+                                modifier = Modifier.fillMaxWidth().height(4.dp),
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "${formatSize(volume.freeBytes)} free of ${formatSize(volume.totalBytes)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
             }
+        }
 
-            HorizontalDivider(Modifier.padding(top = 10.dp, bottom = 4.dp))
+        Spacer(Modifier.height(8.dp))
+        // Quick tools row: Safe Vault, Wi-Fi/FTP, Trash, Storage Cleaner, Settings
+        Column(
+            Modifier.padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            DrawerToolRow(Icons.Rounded.Lock, t("Safe Vault"), highlighted = true, onClick = onOpenVault)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DrawerMiniTile(Icons.Rounded.WifiTethering, t("Wi-Fi"), Modifier.weight(1f), onOpenWifiTransfer)
+                DrawerMiniTile(Icons.Rounded.Lan, t("FTP"), Modifier.weight(1f), onOpenFtpServer)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DrawerMiniTile(Icons.Rounded.DeleteOutline, t("Trash"), Modifier.weight(1f), onOpenTrash)
+                DrawerMiniTile(Icons.Rounded.CleaningServices, t("Cleaner"), Modifier.weight(1f), onOpenCleaner)
+                DrawerMiniTile(Icons.Rounded.Settings, t("Settings"), Modifier.weight(1f), onOpenSettings)
+            }
+        }
 
+        if (pinnedFolders.isNotEmpty()) {
+            Text(
+                t("Pinned"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp),
+            )
+            pinnedFolders.forEach { path ->
+                val folder = File(path)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 1.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectFolder(folder, null) }
+                        .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.PushPin, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        folder.name.ifEmpty { path },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { onUnpinFolder(path) }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, "Unpin", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    val folderTree: @Composable (Modifier) -> Unit = { mod ->
+        Column(mod) {
             if (activeVolume != null) {
                 val rootSelected = currentDir?.absolutePath == activeVolume.root.absolutePath
                 Row(
@@ -317,7 +327,7 @@ fun FileTreeDrawer(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "${activeVolume.name} (root)",
+                        "${activeVolume.name} (${t("root")})",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = if (rootSelected) MaterialTheme.colorScheme.onSecondaryContainer
@@ -380,6 +390,36 @@ fun FileTreeDrawer(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    ModalDrawerSheet(
+        modifier = if (isLandscape) {
+            Modifier.fillMaxWidth(0.76f).widthIn(max = 580.dp).fillMaxHeight()
+        } else {
+            Modifier.width(312.dp).fillMaxHeight()
+        },
+    ) {
+        if (isLandscape) {
+            Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Column(
+                    Modifier
+                        .width(268.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 16.dp),
+                ) {
+                    storageAndTools()
+                }
+                VerticalDivider()
+                folderTree(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp))
+            }
+        } else {
+            Column(Modifier.fillMaxHeight().statusBarsPadding()) {
+                storageAndTools()
+                HorizontalDivider(Modifier.padding(top = 10.dp, bottom = 4.dp))
+                folderTree(Modifier.weight(1f).fillMaxWidth())
             }
         }
     }

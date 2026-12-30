@@ -508,6 +508,18 @@ object I18n {
         "Folder already exists" to "La carpeta ya existe",
         "Invalid name" to "Nombre no válido",
         "root" to "raíz",
+        "Set as wallpaper" to "Establecer como fondo de pantalla",
+        "Tap a folder to move here" to "Toca una carpeta para mover aquí",
+        "Tap a folder to copy here" to "Toca una carpeta para copiar aquí",
+        "Use Choose directory or New folder below" to "Usa Elegir carpeta o Nueva carpeta abajo",
+        "Choose directory" to "Elegir carpeta",
+        "Recent & Pinned" to "Recientes y fijadas",
+        "Move here" to "Mover aquí",
+        "Copy here" to "Copiar aquí",
+        "Square" to "Cuadrado",
+        "Portrait" to "Vertical",
+        "Landscape" to "Horizontal",
+        "Hold and drag a photo onto another to swap" to "Mantén pulsada una foto y arrástrala sobre otra para intercambiarlas",
     )
 }
 

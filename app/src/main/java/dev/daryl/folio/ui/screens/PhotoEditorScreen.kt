@@ -1,5 +1,6 @@
 package dev.daryl.folio.ui.screens
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,9 +43,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
@@ -72,6 +77,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +86,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,6 +126,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
@@ -328,8 +336,11 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
     var editingText by remember { mutableStateOf<TextOverlay?>(null) }
     var showAddTextDialog by remember { mutableStateOf(false) }
 
-    // Compare original toggle & Save / Discard dialogs
+    // Compare original (hold-to-peek) & Save / Discard dialogs
     var showOriginal by remember { mutableStateOf(false) }
+    LaunchedEffect(edit.hasChanges) {
+        if (!edit.hasChanges) showOriginal = false
+    }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
 
@@ -425,13 +436,16 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
     }
     BackHandler { onRequestClose() }
 
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     Column(Modifier.fillMaxSize().background(Color(0xFF101214))) {
         // Top bar
         Row(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .then(if (isLandscape) Modifier.displayCutoutPadding() else Modifier)
+                .padding(horizontal = 4.dp, vertical = if (isLandscape) 2.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onRequestClose) {
@@ -459,10 +473,28 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
                 )
             }
             if (edit.hasChanges) {
-                IconButton(onClick = { showOriginal = !showOriginal }) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (showOriginal) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    showOriginal = true
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        showOriginal = false
+                                    }
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         Icons.Rounded.Compare,
-                        contentDescription = "Compare original",
+                        contentDescription = "Hold to compare original",
                         tint = if (showOriginal) MaterialTheme.colorScheme.primary else Color.White,
                     )
                 }
@@ -491,10 +523,11 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
 
         // Photo preview + live overlays (vignette, pixelate, draw, text, crop)
         // Full width (no outer horizontal padding) so edge crop handles receive touches even outside the image
-        Box(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
+        val previewPane: @Composable (Modifier) -> Unit = { paneModifier ->
+            Box(
+                paneModifier,
+                contentAlignment = Alignment.Center,
+            ) {
             val bmp = transformedBitmap
             val density = LocalDensity.current
             val insetPx = with(density) { 26.dp.toPx() }
@@ -750,10 +783,11 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
             }
         }
 
+        }
+
         // Tool controls panel
-        Surface(color = Color(0xFF1A1D21)) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                when (tab) {
+        val activeToolControls: @Composable () -> Unit = {
+            when (tab) {
                     EditorTab.CROP -> CropControls(
                         bitmap = transformedBitmap,
                         onRotateLeft = {
@@ -956,29 +990,69 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
                         onClear = { commitEdit(edit.copy(texts = emptyList())) },
                     )
                 }
+        }
 
-                // Bottom mode switcher (scrollable so all 8 tools have generous tap targets)
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+        val toolTabStrip: @Composable () -> Unit = {
+            // Mode switcher (scrollable so all tools have generous tap targets)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(vertical = if (isLandscape) 4.dp else 6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(EditorTab.entries) { t ->
+                    val active = t == tab
+                    val tint = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f)
+                    Column(
+                        Modifier
+                            .width(if (isLandscape) 56.dp else 60.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { tab = t }
+                            .padding(vertical = if (isLandscape) 6.dp else 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(t.icon, t(t.label), tint = tint, modifier = Modifier.size(21.dp))
+                        Spacer(Modifier.height(3.dp))
+                        Text(t(t.label), style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+            ) {
+                previewPane(Modifier.weight(1.35f).fillMaxHeight())
+                VerticalDivider(color = Color.White.copy(alpha = 0.1f))
+                Surface(
+                    color = Color(0xFF1A1D21),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
-                    items(EditorTab.entries) { t ->
-                        val active = t == tab
-                        val tint = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f)
+                    Column(Modifier.fillMaxSize()) {
                         Column(
                             Modifier
-                                .width(60.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { tab = t }
-                                .padding(vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 6.dp),
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Icon(t.icon, t(t.label), tint = tint, modifier = Modifier.size(21.dp))
-                            Spacer(Modifier.height(3.dp))
-                            Text(t(t.label), style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+                            activeToolControls()
                         }
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                        toolTabStrip()
                     }
+                }
+            }
+        } else {
+            previewPane(Modifier.weight(1f).fillMaxWidth())
+            Surface(color = Color(0xFF1A1D21)) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                    activeToolControls()
+                    toolTabStrip()
                 }
             }
         }

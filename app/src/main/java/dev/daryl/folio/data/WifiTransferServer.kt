@@ -78,7 +78,7 @@ class WifiTransferServer(
     private val onPendingUpload: (PendingUpload) -> Unit,
     private val onEvent: (TransferEvent) -> Unit,
     private val onFileReceived: (File) -> Unit,
-    private val onSharedChanged: () -> Unit = {},
+    private val onSharedChanged: (List<File>) -> Unit = {},
 ) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
@@ -110,12 +110,24 @@ class WifiTransferServer(
     private val sharedEntries = CopyOnWriteArrayList<SharedFileEntry>(
         expandFiles(context, initialFiles).mapIndexed { i, f -> SharedFileEntry("f$i", f) }
     )
+    private val nextEntryId = AtomicInteger(sharedEntries.size)
     private val listRevision = AtomicLong(1L)
 
     val sharedFiles: List<File>
         get() = sharedEntries.map { it.file }
 
     fun sharedList(): List<SharedFileEntry> = sharedEntries.toList()
+
+    fun addSharedFiles(files: List<File>) {
+        val existing = sharedEntries.mapTo(HashSet()) { it.file.absolutePath }
+        val expanded = expandFiles(context, files).filter { existing.add(it.absolutePath) }
+        if (expanded.isEmpty()) return
+        expanded.forEach { f ->
+            sharedEntries.add(SharedFileEntry("f${nextEntryId.getAndIncrement()}", f))
+        }
+        listRevision.incrementAndGet()
+        onSharedChanged(sharedFiles)
+    }
 
     fun notifyUploadDirChanged() {
         listRevision.incrementAndGet()
@@ -125,7 +137,7 @@ class WifiTransferServer(
         val removed = sharedEntries.removeIf { it.id == id }
         if (removed) {
             listRevision.incrementAndGet()
-            onSharedChanged()
+            onSharedChanged(sharedFiles)
         }
         return removed
     }
@@ -202,9 +214,16 @@ class WifiTransferServer(
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
+        sharedEntries.clear()
+        listRevision.incrementAndGet()
+        activeDownloads.clear()
         pendingUploads.values.forEach { it.decision.complete(false) }
         pendingUploads.clear()
         approvedTokens.clear()
+        runCatching {
+            val dir = File(context.cacheDir, "wifi_share_incoming")
+            if (dir.isDirectory) dir.listFiles()?.forEach { it.delete() }
+        }
         runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
         wifiLock = null
         runCatching { mdnsResponder?.stop() }
@@ -308,8 +327,12 @@ class WifiTransferServer(
                     }
                     method == "GET" && path == "/download-all.zip" -> {
                         val list = sharedFiles
-                        if (list.isEmpty()) {
-                            sendPlain(output, 404, "No files shared")
+                        val token = parseQueryParam(query, "t")
+                        if (list.isEmpty() || token.isNullOrBlank()) {
+                            // Never trigger an unexpected ZIP download when refreshing a stale /download-all.zip tab
+                            val redirect = "HTTP/1.1 302 Found\r\nLocation: /\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            output.write(redirect.toByteArray(Charsets.UTF_8))
+                            output.flush()
                         } else {
                             sendZip(output, list)
                             onEvent(TransferEvent("Sent ${list.size} files (ZIP)", isUpload = false))
@@ -521,6 +544,7 @@ class WifiTransferServer(
             append("Accept-Ranges: bytes\r\n")
             append("Content-Length: $sendLen\r\n")
             append("Content-Disposition: attachment; filename=\"$asciiFallback\"; filename*=UTF-8''$encoded\r\n")
+            append("Cache-Control: no-store\r\n")
             append("Connection: close\r\n\r\n")
         }
         out.write(header.toByteArray(Charsets.UTF_8))
@@ -556,7 +580,7 @@ class WifiTransferServer(
     }
 
     private fun sendZip(out: OutputStream, files: List<File>) {
-        val header = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename=\"Theka_files.zip\"\r\nConnection: close\r\n\r\n"
+        val header = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename=\"Theka_files.zip\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         out.write(header.toByteArray(Charsets.UTF_8))
         val usedNames = HashSet<String>()
         ZipOutputStream(out).use { zos ->
@@ -617,7 +641,7 @@ ${if (error) "<div class='err'>Incorrect PIN — please try again</div>" else ""
                 "<div class='row-wrap' id='row-${e.id}'><div class='row'><div class='meta'><div class='name'>$name</div><div class='size'>$size <span class='dl-stat' id='stat-${e.id}'></span></div></div><button type='button' class='btn' id='btn-${e.id}' onclick=\"triggerDownload('${e.id}','$jsName',$len)\">Download</button><button type='button' class='rm' title='Remove' onclick=\"removeItem('${e.id}')\">×</button></div><div class='bar dl-bar' id='bar-${e.id}' style='display:none'><div></div></div></div>"
             }
             val zipBtn = if (entries.size > 1) {
-                "<a class='btn primary zip' id='zipBtn' href='/download-all.zip'>Download all (${entries.size}) as ZIP</a>"
+                "<button type='button' class='btn primary zip' id='zipBtn' onclick='triggerZipDownload()'>Download all (${entries.size}) as ZIP</button>"
             } else ""
             "$zipBtn<div class='list' id='fileList'>$rows</div>"
         }
@@ -640,7 +664,7 @@ h2{margin:0 0 12px;font-size:16px;color:#cbd5e1}
 .size,.muted{font-size:12px;color:#94a3b8}
 .dl-stat{color:#38bdf8;font-weight:500;margin-left:6px}
 .btn{display:inline-block;text-decoration:none;border:0;cursor:pointer;padding:8px 14px;border-radius:10px;background:#2563eb;color:#fff;font-size:13px;font-weight:600;white-space:nowrap}
-.btn.zip{display:block;text-align:center;margin-bottom:12px;padding:11px;background:#0284c7}
+.btn.zip{display:block;width:100%;text-align:center;margin-bottom:12px;padding:11px;background:#0284c7}
 .rm{background:transparent;border:1px solid #2d3542;color:#94a3b8;width:30px;height:30px;border-radius:8px;font-size:18px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .rm:hover{border-color:#ef4444;color:#ef4444}
 .drop{border:2px dashed #334155;border-radius:14px;padding:28px 16px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
@@ -677,7 +701,10 @@ function fmtSpeed(bps){
 }
 
 const UI_VER=$UI_VERSION;
-let lastFilesKey='';
+let lastFilesKey=null;
+function triggerZipDownload(){
+  document.getElementById('dlFrame').src='/download-all.zip?t='+Date.now();
+}
 function renderFiles(payload){
   if(payload.uiVer&&payload.uiVer!==UI_VER){location.reload();return;}
   const destEl=document.getElementById('uploadHeading');
@@ -692,7 +719,7 @@ function renderFiles(payload){
     box.innerHTML="<p class='muted' id='emptyMsg'>No files selected for download. You can still upload files to your phone below.</p>";
     return;
   }
-  const zip=files.length>1?"<a class='btn primary zip' id='zipBtn' href='/download-all.zip'>Download all ("+files.length+") as ZIP</a>":'';
+  const zip=files.length>1?"<button type='button' class='btn primary zip' id='zipBtn' onclick='triggerZipDownload()'>Download all ("+files.length+") as ZIP</button>":'';
   const rows=files.map(f=>{
     const jn=esc(f.name.replace(/\\/g,'\\\\').replace(/'/g,"\\'"));
     return "<div class='row-wrap' id='row-"+esc(f.id)+"'><div class='row'><div class='meta'><div class='name'>"+esc(f.name)+"</div><div class='size'>"+esc(f.size)+" <span class='dl-stat' id='stat-"+esc(f.id)+"'></span></div></div><button type='button' class='btn' id='btn-"+esc(f.id)+"' onclick=\"triggerDownload('"+esc(f.id)+"','"+jn+"',"+(f.bytes||0)+")\">Download</button><button type='button' class='rm' title='Remove' onclick=\"removeItem('"+esc(f.id)+"')\">×</button></div><div class='bar dl-bar' id='bar-"+esc(f.id)+"' style='display:none'><div></div></div></div>";
@@ -941,7 +968,7 @@ async function uploadAll(files){
     }
 
     companion object {
-        private const val UI_VERSION = 3
+        private const val UI_VERSION = 4
 
         private fun expandFiles(context: Context, input: List<File>): List<File> {
             val privateDir = context.filesDir.canonicalPath

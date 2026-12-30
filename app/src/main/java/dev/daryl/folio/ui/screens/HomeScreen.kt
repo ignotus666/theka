@@ -399,12 +399,12 @@ private fun CategoryChip(label: String, icon: ImageVector, selected: Boolean, on
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaFolderRow(
+internal fun MediaFolderRow(
     folder: MediaFolder,
     isRemovable: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onMore: () -> Unit,
+    onMore: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -462,15 +462,17 @@ private fun MediaFolderRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onMore) {
-            Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onMore != null) {
+            IconButton(onClick = onMore) {
+                Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaFolderTile(
+internal fun MediaFolderTile(
     folder: MediaFolder,
     isRemovable: Boolean,
     columns: Int,

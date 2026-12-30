@@ -1,5 +1,6 @@
 package dev.daryl.folio.ui
 
+import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -147,6 +148,40 @@ object FileIntents {
             }
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(context, "Google Lens isn't installed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Launches Android's system wallpaper cropper / picker so the user can frame and apply [file]. */
+    fun setAsWallpaper(context: Context, file: File) {
+        val uri = try {
+            uriFor(context, file)
+        } catch (e: Throwable) {
+            Toast.makeText(context, e.message ?: "Can't use this image as wallpaper", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mime = FileTypes.mimeType(file).takeIf { it.startsWith("image/") } ?: "image/*"
+        try {
+            val wm = WallpaperManager.getInstance(context)
+            val cropIntent = wm.getCropAndSetWallpaperIntent(uri).apply {
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(cropIntent)
+            return
+        } catch (_: Throwable) {
+            // Fall through to generic ACTION_ATTACH_DATA chooser
+        }
+        try {
+            val attach = Intent(Intent.ACTION_ATTACH_DATA).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                setDataAndType(uri, mime)
+                putExtra("mimeType", mime)
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(attach, "Set as wallpaper"))
+        } catch (_: Throwable) {
+            Toast.makeText(context, "No wallpaper picker found on this device", Toast.LENGTH_SHORT).show()
         }
     }
 

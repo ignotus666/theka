@@ -73,8 +73,13 @@ sealed interface Screen {
     data class TextViewer(val item: FileItem, val startEditing: Boolean = false) : Screen
     data class PdfViewer(val item: FileItem) : Screen
     data class DocumentViewer(val item: FileItem, val startEditing: Boolean = false) : Screen
-    data class WifiTransfer(val files: List<File>, val uploadDir: File) : Screen
+    data class WifiTransfer(
+        val files: List<File>,
+        val uploadDir: File,
+        val sessionId: Long = System.nanoTime(),
+    ) : Screen
     data class FtpServer(val rootDir: File) : Screen
+    data class PickDestination(val files: List<File>, val move: Boolean) : Screen
 }
 
 data class OperationState(val title: String, val detail: String = "", val progress: Float? = null)
@@ -342,12 +347,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?: currentDir
             ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val cur = screen
-        if (cur is Screen.WifiTransfer) {
+        if (cur is Screen.WifiTransfer && files.isNotEmpty()) {
             val merged = (cur.files + files).distinctBy { it.absolutePath }
-            stack[stack.lastIndex] = Screen.WifiTransfer(merged, dest)
+            stack[stack.lastIndex] = cur.copy(files = merged, uploadDir = dest)
         } else {
+            // Drop any stale Wi-Fi Transfer screen so starting again always begins with a clean queue
+            stack.removeAll { it is Screen.WifiTransfer }
             stack += Screen.WifiTransfer(files, dest)
         }
+    }
+
+    fun syncWifiSharedFiles(files: List<File>) {
+        val cur = screen as? Screen.WifiTransfer ?: return
+        stack[stack.lastIndex] = cur.copy(files = files)
+    }
+
+    fun stopWifiTransfer() {
+        val hadWifi = stack.any { it is Screen.WifiTransfer }
+        if (!hadWifi) {
+            back()
+            return
+        }
+        stack.removeAll { it is Screen.WifiTransfer }
+        if (stack.isEmpty()) {
+            stack += rootScreenFor(homeTab)
+        }
+        selection = emptySet()
+        searchActive = false
+        query = ""
+        reloadCurrent()
     }
 
     fun setWifiUploadDir(dir: File) {
@@ -913,6 +941,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.recentDestinations = next
     }
 
+    fun openDestinationPicker(files: List<File>, move: Boolean) {
+        if (files.isEmpty()) return
+        selection = emptySet()
+        if (mediaFolders.isEmpty()) refreshHome()
+        stack += Screen.PickDestination(files, move)
+    }
+
+    private fun finishTransferNavigation(files: List<File>, move: Boolean) {
+        if (screen is Screen.PickDestination) pop()
+        if (move) {
+            val viewer = screen as? Screen.PhotoViewer
+            if (viewer != null) {
+                val movedPaths = files.mapTo(HashSet()) { it.absolutePath }
+                val remaining = viewer.photos.filterNot { it.path in movedPaths }
+                if (remaining.isEmpty()) {
+                    pop()
+                } else {
+                    val idx = viewer.photos.indexOfFirst { it.path in movedPaths }
+                        .let { if (it < 0) viewer.initialIndex else it }
+                        .coerceIn(0, remaining.lastIndex)
+                    stack[stack.lastIndex] = Screen.PhotoViewer(remaining, idx)
+                }
+            }
+        }
+    }
+
     fun copyOrMoveTo(files: List<File>, destDir: File, move: Boolean) {
         if (files.isEmpty()) return
         selection = emptySet()
@@ -921,6 +975,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runOperation(if (move) "Moving to ${destDir.name}" else "Copying to ${destDir.name}") { progress ->
             val created = FileOperations.transfer(files, destDir, move, progress)
             scan(if (move) files + created else created)
+            withContext(Dispatchers.Main) {
+                finishTransferNavigation(files, move)
+                refreshHome()
+            }
             "${if (move) "Moved" else "Copied"} ${created.size} item(s) to ${destDir.name}"
         }
     }
@@ -945,7 +1003,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (newDir.listFiles().isNullOrEmpty()) newDir.delete()
                 throw e
             }
-            withContext(Dispatchers.Main) { recordRecentDestination(newDir) }
+            withContext(Dispatchers.Main) {
+                recordRecentDestination(newDir)
+                finishTransferNavigation(files, move)
+                refreshHome()
+            }
             scan(if (move) files + created + newDir else created + newDir)
             "${if (move) "Moved" else "Copied"} ${created.size} item(s) to ${newDir.name}"
         }

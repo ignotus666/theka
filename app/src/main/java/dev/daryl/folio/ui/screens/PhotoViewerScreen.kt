@@ -45,7 +45,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Edit
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -233,7 +236,31 @@ fun PhotoViewerScreen(
                             Icon(Icons.Rounded.MoreVert, "More", tint = Color.White)
                         }
                         DropdownMenu(moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(t("Move")) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    vm.openDestinationPicker(listOf(currentItem.file), move = true)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(t("Copy")) },
+                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    vm.openDestinationPicker(listOf(currentItem.file), move = false)
+                                },
+                            )
                             if (!isVideo) {
+                                DropdownMenuItem(
+                                    text = { Text(t("Set as wallpaper")) },
+                                    leadingIcon = { Icon(Icons.Rounded.Wallpaper, null) },
+                                    onClick = {
+                                        moreMenu = false
+                                        FileIntents.setAsWallpaper(context, currentItem.file)
+                                    },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(t("Google Lens / OCR")) },
                                     leadingIcon = { Icon(Icons.Rounded.DocumentScanner, null) },

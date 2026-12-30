@@ -20,8 +20,6 @@ import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.t
 import java.io.File
 
-data class DestinationRequest(val files: List<File>, val move: Boolean)
-
 /** Holds which sheet / dialog is currently showing for file actions. */
 @Stable
 class FileDialogState {
@@ -31,7 +29,6 @@ class FileDialogState {
     var deleteItems by mutableStateOf<List<FileItem>?>(null)
     var detailsItems by mutableStateOf<List<FileItem>?>(null)
     var compressItems by mutableStateOf<List<FileItem>?>(null)
-    var destinationRequest by mutableStateOf<DestinationRequest?>(null)
 }
 
 @Composable
@@ -76,8 +73,8 @@ fun FileDialogs(state: FileDialogState, vm: MainViewModel, showInFolder: Boolean
                     FileAction.SHARE -> FileIntents.share(context, listOf(item.file))
                     FileAction.WIFI_SEND -> vm.openWifiTransfer(listOf(item.file))
                     FileAction.PRINT -> FilePrinter.print(context, item.file)
-                    FileAction.COPY -> state.destinationRequest = DestinationRequest(listOf(item.file), move = false)
-                    FileAction.MOVE -> state.destinationRequest = DestinationRequest(listOf(item.file), move = true)
+                    FileAction.COPY -> vm.openDestinationPicker(listOf(item.file), move = false)
+                    FileAction.MOVE -> vm.openDestinationPicker(listOf(item.file), move = true)
                     FileAction.RENAME -> state.renameItem = item
                     FileAction.MOVE_TO_VAULT -> vm.moveToVault(listOf(item.file))
                     FileAction.COMPRESS -> state.compressItems = listOf(item)
@@ -85,31 +82,6 @@ fun FileDialogs(state: FileDialogState, vm: MainViewModel, showInFolder: Boolean
                     FileAction.DELETE -> state.deleteItems = listOf(item)
                 }
             },
-        )
-    }
-
-    state.destinationRequest?.let { req ->
-        DestinationSheet(
-            itemCount = req.files.size,
-            move = req.move,
-            recentDestinations = vm.recentDestinations,
-            pinnedFolders = vm.pinnedFolders,
-            volumes = vm.volumes,
-            currentDir = vm.currentDir,
-            showHidden = vm.showHidden,
-            onPickFolder = { dir ->
-                state.destinationRequest = null
-                vm.copyOrMoveTo(req.files, dir, req.move)
-            },
-            onCreateFolderAndPick = { parentDir, folderName ->
-                state.destinationRequest = null
-                vm.createFolderAndCopyOrMove(req.files, parentDir, folderName, req.move)
-            },
-            onBrowseManually = {
-                state.destinationRequest = null
-                vm.setClipboard(req.files, move = req.move)
-            },
-            onDismiss = { state.destinationRequest = null },
         )
     }
 

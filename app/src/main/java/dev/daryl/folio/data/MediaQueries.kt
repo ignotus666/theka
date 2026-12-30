@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import android.provider.MediaStore
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Categories shown on the home screen and as filter chips on the "Recent" screen. */
@@ -60,23 +61,39 @@ object MediaQueries {
             putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")
         }
 
-        class Accum(val folder: File, val latest: FileItem, var count: Int, val lastModified: Long)
+        class Accum(val folder: File, var latest: FileItem, var count: Int, var lastModified: Long)
         val buckets = LinkedHashMap<String, Accum>()
+        val seenFiles = HashSet<String>()
+
+        fun normDirKey(dir: File): String =
+            (try { dir.canonicalPath } catch (_: Throwable) { dir.absolutePath }).lowercase(Locale.ROOT)
+
+        val normalizedHidden = hiddenFolders.map { path ->
+            normDirKey(File(path))
+        }.toHashSet()
 
         context.contentResolver.query(uri, projection, queryArgs, null)?.use { c ->
             while (c.moveToNext()) {
                 val path = c.getString(0) ?: continue
                 if (!showHidden && path.contains("/.")) continue
                 val file = File(path)
-                val parent = file.parentFile ?: continue
-                val key = parent.absolutePath
+                if (!file.isFile) continue
+                val canonicalFile = try { file.canonicalFile } catch (_: Throwable) { file }
+                val fileKey = canonicalFile.absolutePath.lowercase(Locale.ROOT)
+                if (!seenFiles.add(fileKey)) continue
+                val canonicalParent = canonicalFile.parentFile ?: continue
+                val key = canonicalParent.absolutePath.lowercase(Locale.ROOT)
                 val existing = buckets[key]
                 if (existing != null) {
                     existing.count++
+                    val lm = canonicalFile.lastModified()
+                    if (lm > existing.lastModified) {
+                        existing.latest = FileItem.from(canonicalFile, countChildren = false)
+                        existing.lastModified = lm
+                    }
                 } else {
-                    if (!file.isFile) continue
-                    val item = FileItem.from(file, countChildren = false)
-                    buckets[key] = Accum(parent, item, 1, item.lastModified)
+                    val item = FileItem.from(canonicalFile, countChildren = false)
+                    buckets[key] = Accum(canonicalParent, item, 1, item.lastModified)
                 }
             }
         }
@@ -84,6 +101,7 @@ object MediaQueries {
         // Count audio files per folder so we can skip music-album cover folders when requested.
         val audioCounts = if (!includeAudioFolders && buckets.isNotEmpty()) {
             val map = HashMap<String, Int>()
+            val seenAudio = HashSet<String>()
             val audioArgs = Bundle().apply {
                 putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "$mediaTypeCol = ?")
                 putStringArray(
@@ -95,9 +113,13 @@ object MediaQueries {
             context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), audioArgs, null)?.use { c ->
                 while (c.moveToNext()) {
                     val path = c.getString(0) ?: continue
-                    val parent = File(path).parent ?: continue
-                    if (buckets.containsKey(parent)) {
-                        map[parent] = (map[parent] ?: 0) + 1
+                    val file = File(path)
+                    if (!file.isFile) continue
+                    val canonicalFile = try { file.canonicalFile } catch (_: Throwable) { file }
+                    if (!seenAudio.add(canonicalFile.absolutePath.lowercase(Locale.ROOT))) continue
+                    val parentKey = canonicalFile.parentFile?.absolutePath?.lowercase(Locale.ROOT) ?: continue
+                    if (buckets.containsKey(parentKey)) {
+                        map[parentKey] = (map[parentKey] ?: 0) + 1
                     }
                 }
             }
@@ -106,15 +128,15 @@ object MediaQueries {
             emptyMap()
         }
 
-        return buckets.values
-            .filter { acc ->
-                if (acc.folder.absolutePath in hiddenFolders) return@filter false
+        return buckets.entries
+            .filter { (key, acc) ->
+                if (key in normalizedHidden) return@filter false
                 if (includeAudioFolders) return@filter true
-                val audioCount = audioCounts[acc.folder.absolutePath] ?: 0
+                val audioCount = audioCounts[key] ?: 0
                 // Exclude folders that look like music albums (audio tracks + album art)
                 !(audioCount > 0 && (audioCount >= acc.count || acc.count <= 2))
             }
-            .map { acc ->
+            .map { (_, acc) ->
                 MediaFolder(
                     folder = acc.folder,
                     name = acc.folder.name.ifEmpty { acc.folder.absolutePath },
