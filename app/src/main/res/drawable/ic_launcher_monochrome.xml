@@ -4,22 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Split vault ring -->
+    <!-- Top-left tall tile -->
     <path
-        android:pathData="M82.98,61.76 A30,30 0 1 1 71.21,29.43"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeAlpha="0.72"
-        android:strokeWidth="4.5"
-        android:strokeLineCap="round" />
-    <!-- T monogram -->
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M35.5,29 H45 A6.5,6.5 0 0 1 51.5,35.5 V52 A6.5,6.5 0 0 1 45,58.5 H35.5 A6.5,6.5 0 0 1 29,52 V35.5 A6.5,6.5 0 0 1 35.5,29 Z" />
+    <!-- Bottom-left accent tile -->
     <path
-        android:pathData="M36,42 L72,42"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="8.5"
-        android:strokeLineCap="round" />
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.62"
+        android:pathData="M35.5,63 H45 A6.5,6.5 0 0 1 51.5,69.5 V72.5 A6.5,6.5 0 0 1 45,79 H35.5 A6.5,6.5 0 0 1 29,72.5 V69.5 A6.5,6.5 0 0 1 35.5,63 Z" />
+    <!-- Top-right glass tile -->
     <path
-        android:pathData="M54,42 L54,70"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="8.5"
-        android:strokeLineCap="round" />
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.45"
+        android:pathData="M63,29 H72.5 A6.5,6.5 0 0 1 79,35.5 V38.5 A6.5,6.5 0 0 1 72.5,45 H63 A6.5,6.5 0 0 1 56.5,38.5 V35.5 A6.5,6.5 0 0 1 63,29 Z" />
+    <!-- Bottom-right tall tile -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.86"
+        android:pathData="M63,49.5 H72.5 A6.5,6.5 0 0 1 79,56 V72.5 A6.5,6.5 0 0 1 72.5,79 H63 A6.5,6.5 0 0 1 56.5,72.5 V56 A6.5,6.5 0 0 1 63,49.5 Z" />
 </vector>

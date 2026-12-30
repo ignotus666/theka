@@ -5,36 +5,51 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Split champagne-gold vault ring (290-degree arc with upper-right break) -->
-    <path
-        android:pathData="M82.98,61.76 A30,30 0 1 1 71.21,29.43"
-        android:strokeWidth="4.5"
-        android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
+    <!-- Top-left tall tile (snow white) -->
+    <path android:pathData="M35.5,29 H45 A6.5,6.5 0 0 1 51.5,35.5 V52 A6.5,6.5 0 0 1 45,58.5 H35.5 A6.5,6.5 0 0 1 29,52 V35.5 A6.5,6.5 0 0 1 35.5,29 Z">
+        <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="24"
-                android:startY="24"
-                android:endX="84"
-                android:endY="84"
+                android:startX="29"
+                android:startY="29"
+                android:endX="51.5"
+                android:endY="58.5"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#FFF5D0A9" />
-                <item android:offset="1.0" android:color="#FFB07D4F" />
+                <item android:offset="0.0" android:color="#FFFFFFFF" />
+                <item android:offset="1.0" android:color="#FFEEF2FF" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Crisp platinum T monogram -->
+    <!-- Bottom-left accent tile (ice cyan) -->
+    <path android:pathData="M35.5,63 H45 A6.5,6.5 0 0 1 51.5,69.5 V72.5 A6.5,6.5 0 0 1 45,79 H35.5 A6.5,6.5 0 0 1 29,72.5 V69.5 A6.5,6.5 0 0 1 35.5,63 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="29"
+                android:startY="63"
+                android:endX="51.5"
+                android:endY="79"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF67E8F9" />
+                <item android:offset="1.0" android:color="#FF22D3EE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top-right glass tile (frosted white) -->
     <path
-        android:pathData="M36,42 L72,42"
-        android:strokeColor="#FFF5F5F4"
-        android:strokeWidth="8.5"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M54,42 L54,70"
-        android:strokeColor="#FFF5F5F4"
-        android:strokeWidth="8.5"
-        android:strokeLineCap="round" />
-    <!-- Warm gold keystone dot -->
-    <path
-        android:fillColor="#FFE6A96B"
-        android:pathData="M54,67 A3,3 0 1 1 53.99,67 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.42"
+        android:pathData="M63,29 H72.5 A6.5,6.5 0 0 1 79,35.5 V38.5 A6.5,6.5 0 0 1 72.5,45 H63 A6.5,6.5 0 0 1 56.5,38.5 V35.5 A6.5,6.5 0 0 1 63,29 Z" />
+    <!-- Bottom-right tall tile (frost sky) -->
+    <path android:pathData="M63,49.5 H72.5 A6.5,6.5 0 0 1 79,56 V72.5 A6.5,6.5 0 0 1 72.5,79 H63 A6.5,6.5 0 0 1 56.5,72.5 V56 A6.5,6.5 0 0 1 63,49.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="56.5"
+                android:startY="49.5"
+                android:endX="79"
+                android:endY="79"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFE0F2FE" />
+                <item android:offset="1.0" android:color="#FFBAE6FD" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>
