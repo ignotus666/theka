@@ -92,7 +92,7 @@ fun StorageAnalyzerScreen(vm: MainViewModel, dialogs: FileDialogState, snackbar:
                     navigationIcon = {
                         IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                     },
-                    title = { Text(t("Storage analyzer"), fontWeight = FontWeight.SemiBold) },
+                    title = { Text(t("Storage analyser"), fontWeight = FontWeight.SemiBold) },
                     actions = {
                         IconButton(onClick = { refreshNonce++ }) {
                             Icon(Icons.Rounded.Refresh, "Rescan")
@@ -196,7 +196,7 @@ fun StorageAnalyzerScreen(vm: MainViewModel, dialogs: FileDialogState, snackbar:
                                             val extras = r.duplicateGroups.flatMap { it.drop(1) }.map { it.file }
                                             vm.moveToTrash(extras)
                                             refreshNonce++
-                                        }) { Text(t("Trash copies")) }
+                                        }) { Text(t("Bin copies")) }
                                     }
                                 }
                             }
@@ -240,7 +240,7 @@ fun StorageAnalyzerScreen(vm: MainViewModel, dialogs: FileDialogState, snackbar:
                                                         },
                                                         modifier = Modifier.size(32.dp),
                                                     ) {
-                                                        Icon(Icons.Rounded.Delete, "Move to Trash", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Rounded.Delete, "Move to Bin", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                                     }
                                                 }
                                             }

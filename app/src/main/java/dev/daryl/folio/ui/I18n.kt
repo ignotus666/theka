@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import java.util.Locale
 
 /**
- * Lightweight, zero-overhead localization helper supporting English (default)
+ * Lightweight, zero-overhead localisation helper supporting British English (en-GB, default)
  * and Spanish (Spain) [es-ES]. Automatically follows the phone's system locale
  * or the user's explicit override in Settings -> Appearance -> Language.
  */
@@ -109,7 +109,7 @@ object I18n {
     private val REGEX_COLLAGE_TITLE = Regex("""^Create collage \((\d+)\)$""")
     private val REGEX_CACHED_DISK = Regex("""^(.+) cached on disk$""")
     private val REGEX_DUPLICATE_GROUPS = Regex("""^(\d+) duplicate groups$""")
-    private val REGEX_EMPTY_TRASH_MSG = Regex("""^All (\d+) item\(s\) in Trash will be permanently deleted\. This can't be undone\.$""")
+    private val REGEX_EMPTY_TRASH_MSG = Regex("""^All (\d+) item\(s\) in Bin will be permanently deleted\. This can't be undone\.$""")
     private val REGEX_MOVE_TO = Regex("""^(Move|Copy) (\d+) items? to…$""")
     private val REGEX_TO_MOVE_COPY = Regex("""^(\d+) items? to (move|copy)$""")
     private val REGEX_NO_CAT_FOUND = Regex("""^No (.+) found$""")
@@ -139,7 +139,6 @@ object I18n {
         "Recent" to "Recientes",
         "Recent files" to "Archivos recientes",
         "Favourites" to "Favoritos",
-        "Favorites" to "Favoritos",
         "Images" to "Imágenes",
         "Videos" to "Vídeos",
         "Audio" to "Audio",
@@ -151,8 +150,8 @@ object I18n {
         "Photos & Videos" to "Fotos y vídeos",
         "Settings" to "Ajustes",
         "Safe Vault" to "Bóveda segura",
-        "Trash" to "Papelera",
-        "Storage analyzer" to "Analizador de almacenamiento",
+        "Bin" to "Papelera",
+        "Storage analyser" to "Analizador de almacenamiento",
         "Search" to "Buscar",
         "Home" to "Inicio",
         "Back" to "Atrás",
@@ -215,7 +214,6 @@ object I18n {
         "Nothing here" to "Nada por aquí",
         "Nothing changed in the last 30 days" to "Sin cambios en los últimos 30 días",
         "No Favourites yet" to "Aún no hay favoritos",
-        "No Favorites yet" to "Aún no hay favoritos",
         "Tap the heart on any photo or file to save it here" to "Pulsa el corazón en cualquier foto o archivo para guardarlo aquí",
 
         // File actions & Selection bar
@@ -229,9 +227,6 @@ object I18n {
         "Add to Favourites" to "Añadir a Favoritos",
         "Remove from Favourites" to "Quitar de Favoritos",
         "Unfavourite" to "Quitar favorito",
-        "Add to Favorites" to "Añadir a Favoritos",
-        "Remove from Favorites" to "Quitar de Favoritos",
-        "Unfavorite" to "Quitar favorito",
         "Share" to "Compartir",
         "Print" to "Imprimir",
         "Copy" to "Copiar",
@@ -252,9 +247,9 @@ object I18n {
         "Play" to "Reproducir",
 
         // Dialogs & Destination sheet
-        "Move to Trash" to "Mover a la Papelera",
+        "Move to Bin" to "Mover a la Papelera",
         "Delete forever" to "Borrar para siempre",
-        "Move to Trash (kept for 30 days so you can restore it), or delete permanently." to
+        "Move to Bin (kept for 30 days so you can restore it), or delete permanently." to
             "Mover a la Papelera (se conserva 30 días para poder restaurarlo) o borrar permanentemente.",
         "Enter a base name — files will be named \"name_01\", \"name_02\", keeping their extensions." to
             "Introduce un nombre base: los archivos se llamarán «nombre_01», «nombre_02», conservando su extensión.",
@@ -282,7 +277,7 @@ object I18n {
         "Dark" to "Oscuro",
         "Pure black (AMOLED) dark mode" to "Modo oscuro negro puro (AMOLED)",
         "Uses true black surfaces when dark theme is active" to "Usa fondo negro puro cuando el tema oscuro está activo",
-        "Color palette" to "Paleta de colores",
+        "Colour palette" to "Paleta de colores",
         "Wallpaper" to "Fondo de pantalla",
         "Teal" to "Verde azulado",
         "Cobalt" to "Cobalto",
@@ -297,7 +292,7 @@ object I18n {
         "Text size" to "Tamaño del texto",
         "Compact" to "Compacto",
         "Large" to "Grande",
-        "Font color" to "Color de fuente",
+        "Font colour" to "Color de fuente",
         "High contrast" to "Alto contraste",
         "Soft" to "Suave",
         "Warm" to "Cálido",
@@ -353,9 +348,9 @@ object I18n {
         "List" to "Lista",
         "Grid" to "Cuadrícula",
         "Default grid columns" to "Columnas de cuadrícula predeterminadas",
-        "Delete behavior" to "Comportamiento al borrar",
-        "Ask (Trash or Forever)" to "Preguntar (Papelera o Para siempre)",
-        "Always move to Trash" to "Mover siempre a la Papelera",
+        "Delete behaviour" to "Comportamiento al borrar",
+        "Ask (Bin or Forever)" to "Preguntar (Papelera o Para siempre)",
+        "Always move to Bin" to "Mover siempre a la Papelera",
         "Storage & Security" to "Almacenamiento y seguridad",
         "Thumbnail cache" to "Caché de miniaturas",
         "Theka 2.0  •  No ads, no trackers, 100% local" to
@@ -455,14 +450,14 @@ object I18n {
         "Corners" to "Esquinas",
         "Border" to "Borde",
 
-        // Trash
+        // Bin
         "Items are permanently removed after 30 days" to "Los elementos se eliminan definitivamente tras 30 días",
         "Empty" to "Vaciar",
-        "Trash is empty" to "La Papelera está vacía",
-        "Deleted files moved to Trash stay here for 30 days" to "Los archivos movidos a la Papelera permanecen aquí 30 días",
+        "Bin is empty" to "La Papelera está vacía",
+        "Deleted files moved to Bin stay here for 30 days" to "Los archivos movidos a la Papelera permanecen aquí 30 días",
         "Restore" to "Restaurar",
-        "Empty Trash?" to "¿Vaciar la Papelera?",
-        "Empty Trash" to "Vaciar Papelera",
+        "Empty Bin?" to "¿Vaciar la Papelera?",
+        "Empty Bin" to "Vaciar Papelera",
         "This can't be undone." to "Esta acción no se puede deshacer.",
 
         // Vault
@@ -475,10 +470,10 @@ object I18n {
         "Change unlock method" to "Cambiar método de desbloqueo",
         "Lock vault" to "Bloquear bóveda",
 
-        // Search, Storage Analyzer, Archive, Docs, Permission
+        // Search, Storage Analyser, Archive, Docs, Permission
         "Search all storage & SD cards" to "Buscar en todo el almacenamiento y tarjetas SD",
         "Scanning storage…" to "Analizando almacenamiento…",
-        "Trash copies" to "Enviar copias a Papelera",
+        "Bin copies" to "Enviar copias a Papelera",
         "Extract all" to "Extraer todo",
         "Word count" to "Conteo de palabras",
         "Save document" to "Guardar documento",
@@ -490,11 +485,9 @@ object I18n {
         // ViewModel snackbar messages
         "Added to Favourites" to "Añadido a Favoritos",
         "Removed from Favourites" to "Quitado de Favoritos",
-        "Added to Favorites" to "Añadido a Favoritos",
-        "Removed from Favorites" to "Quitado de Favoritos",
         "Recent files set as home page" to "Archivos recientes establecido como inicio",
         "Gallery set as home page" to "Galería establecida como inicio",
-        "Trash emptied" to "Papelera vaciada",
+        "Bin emptied" to "Papelera vaciada",
         "Select 2–6 images to create a collage" to "Selecciona entre 2 y 6 imágenes para crear un collage",
 
         // New photo editor tools

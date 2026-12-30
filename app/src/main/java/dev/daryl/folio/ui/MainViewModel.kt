@@ -418,16 +418,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun moveToTrash(files: List<File>) {
         selection = emptySet()
-        runOperation("Moving to Trash") { progress ->
+        runOperation("Moving to Bin") { progress ->
             val count = trash.moveToTrash(files, progress)
             scan(files)
             refreshTrash()
-            if (count == 1) "Moved \"${files[0].name}\" to Trash" else "Moved $count items to Trash"
+            if (count == 1) "Moved \"${files[0].name}\" to Bin" else "Moved $count items to Bin"
         }
     }
 
     fun restoreFromTrash(entries: List<TrashEntry>) {
-        runOperation("Restoring from Trash") { progress ->
+        runOperation("Restoring from Bin") { progress ->
             val restored = trash.restore(entries, progress)
             scan(restored)
             refreshTrash()
@@ -444,10 +444,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun emptyTrash() {
-        runOperation("Emptying Trash") { _ ->
+        runOperation("Emptying Bin") { _ ->
             trash.emptyTrash()
             refreshTrash()
-            "Trash emptied"
+            "Bin emptied"
         }
     }
 
@@ -1153,7 +1153,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deletePhotoFromViewer(item: FileItem, permanent: Boolean = false) {
-        runOperation(if (permanent) "Deleting" else "Moving to Trash") { progress ->
+        runOperation(if (permanent) "Deleting" else "Moving to Bin") { progress ->
             if (permanent) {
                 FileOperations.delete(listOf(item.file), progress)
             } else {
@@ -1173,7 +1173,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            if (permanent) "Deleted \"${item.name}\"" else "Moved \"${item.name}\" to Trash"
+            if (permanent) "Deleted \"${item.name}\"" else "Moved \"${item.name}\" to Bin"
         }
     }
 

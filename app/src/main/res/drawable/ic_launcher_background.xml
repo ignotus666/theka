@@ -14,8 +14,14 @@
                 android:endY="108"
                 android:type="linear">
                 <item android:offset="0.0" android:color="#FF6366F1" />
+                <item android:offset="0.52" android:color="#FF4F46E5" />
                 <item android:offset="1.0" android:color="#FF2563EB" />
             </gradient>
         </aapt:attr>
     </path>
+    <!-- Subtle luminous periwinkle glow in upper right -->
+    <path
+        android:fillColor="#FFA5B4FC"
+        android:fillAlpha="0.22"
+        android:pathData="M82,24 m-28,0 a28,28 0 1,0 56,0 a28,28 0 1,0 -56,0" />
 </vector>

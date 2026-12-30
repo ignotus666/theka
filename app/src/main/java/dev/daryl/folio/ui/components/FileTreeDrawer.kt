@@ -268,7 +268,7 @@ fun FileTreeDrawer(
                 DrawerMiniTile(Icons.Rounded.Lan, t("FTP"), Modifier.weight(1f), onOpenFtpServer)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DrawerMiniTile(Icons.Rounded.DeleteOutline, t("Trash"), Modifier.weight(1f), onOpenTrash)
+                DrawerMiniTile(Icons.Rounded.DeleteOutline, t("Bin"), Modifier.weight(1f), onOpenTrash)
                 DrawerMiniTile(Icons.Rounded.CleaningServices, t("Cleaner"), Modifier.weight(1f), onOpenCleaner)
                 DrawerMiniTile(Icons.Rounded.Settings, t("Settings"), Modifier.weight(1f), onOpenSettings)
             }

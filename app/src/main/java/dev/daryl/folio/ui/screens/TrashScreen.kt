@@ -80,7 +80,7 @@ fun TrashScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
                 },
                 title = {
                     Column {
-                        Text(t("Trash"), fontWeight = FontWeight.SemiBold)
+                        Text(t("Bin"), fontWeight = FontWeight.SemiBold)
                         Text(
                             t("Items are permanently removed after 30 days"),
                             style = MaterialTheme.typography.labelSmall,
@@ -102,8 +102,8 @@ fun TrashScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 EmptyState(
                     icon = Icons.Rounded.DeleteSweep,
-                    title = t("Trash is empty"),
-                    message = t("Deleted files moved to Trash stay here for 30 days"),
+                    title = t("Bin is empty"),
+                    message = t("Deleted files moved to Bin stay here for 30 days"),
                 )
             }
         } else {
@@ -235,13 +235,13 @@ fun TrashScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
         AlertDialog(
             onDismissRequest = { confirmEmpty = false },
             icon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(t("Empty Trash?")) },
-            text = { Text(t("All ${entries.size} item(s) in Trash will be permanently deleted. This can't be undone.")) },
+            title = { Text(t("Empty Bin?")) },
+            text = { Text(t("All ${entries.size} item(s) in Bin will be permanently deleted. This can't be undone.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmEmpty = false
                     vm.emptyTrash()
-                }) { Text(t("Empty Trash"), color = MaterialTheme.colorScheme.error) }
+                }) { Text(t("Empty Bin"), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(t("Cancel")) } },
         )

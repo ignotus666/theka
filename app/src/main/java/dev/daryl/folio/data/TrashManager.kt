@@ -102,7 +102,7 @@ class TrashManager(private val context: Context) {
                 copyRecursive(file, dest)
                 if (!file.deleteRecursively()) {
                     dest.deleteRecursively()
-                    throw IOException("Couldn't move \"${file.name}\" to Trash")
+                    throw IOException("Couldn't move \"${file.name}\" to Bin")
                 }
             }
             entries += TrashEntry(

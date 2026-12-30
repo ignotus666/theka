@@ -154,7 +154,7 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
 
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-                    SettingLabel(t("Color palette"))
+                    SettingLabel(t("Colour palette"))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(AccentPalette.entries) { palette ->
                             FilterChip(
@@ -200,7 +200,7 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
                     }
 
                     Spacer(Modifier.height(6.dp))
-                    SettingLabel(t("Font color"))
+                    SettingLabel(t("Font colour"))
                     val systemDark = isSystemInDarkTheme()
                     val isDarkTheme = when (vm.themeMode) {
                         ThemeMode.SYSTEM -> systemDark
@@ -348,7 +348,7 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
 
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-                    SettingLabel(t("Delete behavior"))
+                    SettingLabel(t("Delete behaviour"))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(DeleteBehavior.entries) { behavior ->
                             FilterChip(
@@ -389,8 +389,8 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
 
                     SettingsNavRow(Icons.Rounded.Lock, t("Safe Vault"), t("Encrypted private folder")) { vm.openVault() }
-                    SettingsNavRow(Icons.Rounded.DeleteOutline, t("Trash"), t("30-day recycle bin")) { vm.openTrash() }
-                    SettingsNavRow(Icons.Rounded.CleaningServices, t("Storage analyzer"), t("Large files & duplicates")) { vm.openStorageAnalyzer() }
+                    SettingsNavRow(Icons.Rounded.DeleteOutline, t("Bin"), t("30-day recycle bin")) { vm.openTrash() }
+                    SettingsNavRow(Icons.Rounded.CleaningServices, t("Storage analyser"), t("Large files & duplicates")) { vm.openStorageAnalyzer() }
                 }
             }
 

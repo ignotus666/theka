@@ -24,18 +24,18 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 ## Features
 
 ### Gallery & Recents
-- **Gallery Home**: Detects photo & video folders, supports Mosaic and List views, sorting, hiding unwanted folders, and optionally excluding audio-album cover folders.
+- **Gallery Home**: Detects photo & video folders, supports Mosaic and List views, sorting, hierarchical **Manage folders** (include/exclude folders across Gallery, Recent, and all categories, including `.nomedia` directories), and optionally excluding audio-album cover folders.
 - **Configurable Home Screen**: Set either **Gallery** or **Recent files** as your default home screen.
 - **Smart Grids**: Pinch-to-resize tiles per row independently per folder, per category pill, and per Recent day section (*Today*, *Yesterday*, *This week*, *Earlier*), with automatic column scaling in landscape.
 - **Smooth Navigation**: Mode-isolated sideways swiping across category pills, auto-scrolling pill strip, translucent floating header, and a smooth fast-scrollbar.
-- **Favourites & 30-Day Recycle Bin**: Star files into Favourites (with multi-select Unfavourite), or move deleted items to a 30-day Trash with thumbnail previews.
+- **Favourites & 30-Day Recycle Bin**: Star files into Favourites (with multi-select Unfavourite), or move deleted items to a 30-day Bin with thumbnail previews.
 
 ### File Manager
 - **Side-Drawer File Tree**: Swipe from the left edge to browse Internal Storage, SD cards, and USB OTG volumes, plus pinned folders.
 - **Full File Operations**: Multi-select, 1-tap **Move / Copy to…** sheet (recent, pinned & quick folders), batch rename, create folders & new documents, global search, and MD5 / SHA-256 checksums.
 - **Archives**: Browse inside, extract, and compress `.zip` (including password-protected), `.7z`, `.rar`, and `.tar.*` archives.
 - **APK Installer**: Install `.apk` files directly and register Theka as an `Open with` handler for APKs received from other apps.
-- **Storage Analyzer & Printing**: Inspect storage usage/duplicates and print photos, PDFs, and documents directly to network printers.
+- **Storage Analyser & Printing**: Inspect storage usage/duplicates and print photos, PDFs, and documents directly to network printers.
 
 ### Built-in Photo Viewer & Editor
 - **Viewer**: Smooth 3-step proportional double-tap zoom (`1× → ~2.8× → 8×`), pinch zoom & twist-to-rotate, auto-hiding overlays, animated GIF & WebP playback, inline video previews (handed off to your preferred player like VLC), EXIF viewer, strip-EXIF sharing, and a `⋮` menu shortcut to Google Lens / OCR.
@@ -60,7 +60,7 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 - **Built-in FTP Server** (`ftp://theka.local:2121`): Mount your phone directly in Linux (Nemo, Nautilus, Dolphin, Thunar), Windows Explorer, or FileZilla for direct-to-disk transfers (`PASV`/`EPSV`, `UTF-8`, `MLSD`/`LIST`), with selectable root folder, optional login, and read-only mode.
 
 ### Customisation & Languages
-- Light, Dark, and System themes, accent & font colour presets, optional auto-hiding bottom navigation bar, and full **English** & **Spanish (Spain)** translations.
+- Light, Dark, and System themes, accent & font colour presets, optional auto-hiding bottom navigation bar, and full **English (UK)** & **Spanish (Spain)** translations.
 
 ---
 
@@ -107,6 +107,6 @@ The release build automatically copies the signed APK to `dist/Theka-2.0.apk`.
 
 ---
 
-## License
+## Licence
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT Licence](LICENSE).

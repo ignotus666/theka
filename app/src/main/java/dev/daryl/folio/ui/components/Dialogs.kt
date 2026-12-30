@@ -288,10 +288,10 @@ fun ConfirmDeleteDialog(
         icon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
         title = { Text(t("Delete $what?")) },
         text = {
-            Text(t("Move to Trash (kept for 30 days so you can restore it), or delete permanently."))
+            Text(t("Move to Bin (kept for 30 days so you can restore it), or delete permanently."))
         },
         confirmButton = {
-            TextButton(onClick = onMoveToTrash) { Text(t("Move to Trash")) }
+            TextButton(onClick = onMoveToTrash) { Text(t("Move to Bin")) }
         },
         dismissButton = {
             Row {

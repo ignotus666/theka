@@ -42,8 +42,8 @@ enum class FontColorChoice(val label: String) {
 }
 
 enum class DeleteBehavior(val label: String) {
-    ASK("Ask (Trash or Forever)"),
-    ALWAYS_TRASH("Always move to Trash"),
+    ASK("Ask (Bin or Forever)"),
+    ALWAYS_TRASH("Always move to Bin"),
 }
 
 enum class NavBarAutoHide(val label: String, val timeoutMs: Long) {
@@ -55,7 +55,7 @@ enum class NavBarAutoHide(val label: String, val timeoutMs: Long) {
 
 enum class AppLanguage(val label: String, val tag: String) {
     SYSTEM("System", ""),
-    ENGLISH("English", "en"),
+    ENGLISH("English (UK)", "en-GB"),
     SPANISH("Español (España)", "es-ES"),
 }
 

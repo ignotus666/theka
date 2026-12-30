@@ -609,7 +609,7 @@ class WifiTransferServer(
     }
 
     private fun buildPinPage(error: Boolean): String = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Theka Wi-Fi Transfer</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1216;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;padding:20px;box-sizing:border-box}
@@ -648,7 +648,7 @@ ${if (error) "<div class='err'>Incorrect PIN — please try again</div>" else ""
 
         val destName = escapeHtml(uploadDir.name.ifEmpty { "Storage" })
         return """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Theka Wi-Fi Transfer</title>
 <style>
 body{margin:0;background:#0f1216;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;padding:24px 16px 48px}
