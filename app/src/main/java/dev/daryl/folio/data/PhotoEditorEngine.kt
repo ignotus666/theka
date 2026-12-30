@@ -76,6 +76,13 @@ enum class ExportFormat(val label: String) {
     PNG("PNG"),
 }
 
+enum class DocCleanMode(val label: String) {
+    OFF("Off"),
+    COLOUR("Colour"),
+    BW("B&W"),
+    HIGH_CONTRAST("Sharp B&W"),
+}
+
 data class NormPoint(val x: Float, val y: Float)
 
 data class DrawStroke(
@@ -191,6 +198,11 @@ data class PhotoEditState(
     val splashColorArgb: Int? = null,
     val splashTolerance: Float = 0.22f, // 0.06f..0.50f
     val splashInvert: Boolean = false,
+    val docCleanMode: DocCleanMode = DocCleanMode.OFF,
+    /** Controls how aggressively grey paper & shadows snap to pure white (0f..1f). */
+    val docCleanWhiten: Float = 0.72f,
+    /** Controls ink darkness and text crispness (0f..1f). */
+    val docCleanContrast: Float = 0.55f,
     val strokes: List<DrawStroke> = emptyList(),
     val texts: List<TextOverlay> = emptyList(),
     val cutout: CutoutSelection? = null,
@@ -201,13 +213,15 @@ data class PhotoEditState(
         get() = cropLeft > 0.005f || cropTop > 0.005f || cropRight < 0.995f || cropBottom < 0.995f
 
     val hasPixelAdjustments: Boolean
-        get() = abs(shadows) > 0.005f || abs(highlights) > 0.005f || sharpen > 0.005f || splashColorArgb != null
+        get() = docCleanMode != DocCleanMode.OFF ||
+            abs(shadows) > 0.005f || abs(highlights) > 0.005f || sharpen > 0.005f || splashColorArgb != null
 
     val hasChanges: Boolean
         get() = rotationDegrees % 360 != 0 || flipH || flipV || isCropped ||
             brightness != 0f || contrast != 0f || saturation != 0f || warmth != 0f ||
             abs(shadows) > 0.005f || abs(highlights) > 0.005f || sharpen > 0.005f ||
             vignette > 0.005f || filter != PhotoFilter.ORIGINAL || splashColorArgb != null ||
+            docCleanMode != DocCleanMode.OFF ||
             strokes.isNotEmpty() || texts.isNotEmpty() ||
             cutout != null || imageOverlays.isNotEmpty() || warpGestures.isNotEmpty()
 }
@@ -1175,19 +1189,271 @@ object PhotoEditorEngine {
         }
     }
 
+    private fun dilate2D(src: FloatArray, tmp: FloatArray, w: Int, h: Int, radius: Int) {
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var m = 0f
+                val x0 = (x - radius).coerceAtLeast(0)
+                val x1 = (x + radius).coerceAtMost(w - 1)
+                for (ix in x0..x1) {
+                    val v = src[row + ix]
+                    if (v > m) m = v
+                }
+                tmp[row + x] = m
+            }
+        }
+        for (y in 0 until h) {
+            val y0 = (y - radius).coerceAtLeast(0)
+            val y1 = (y + radius).coerceAtMost(h - 1)
+            val row = y * w
+            for (x in 0 until w) {
+                var m = 0f
+                for (iy in y0..y1) {
+                    val v = tmp[iy * w + x]
+                    if (v > m) m = v
+                }
+                src[row + x] = m
+            }
+        }
+    }
+
+    private fun boxBlur2D(src: FloatArray, tmp: FloatArray, w: Int, h: Int, radius: Int) {
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val x0 = (x - radius).coerceAtLeast(0)
+                val x1 = (x + radius).coerceAtMost(w - 1)
+                var sum = 0f
+                for (ix in x0..x1) sum += src[row + ix]
+                tmp[row + x] = sum / (x1 - x0 + 1)
+            }
+        }
+        for (y in 0 until h) {
+            val y0 = (y - radius).coerceAtLeast(0)
+            val y1 = (y + radius).coerceAtMost(h - 1)
+            val inv = 1f / (y1 - y0 + 1)
+            val row = y * w
+            for (x in 0 until w) {
+                var sum = 0f
+                for (iy in y0..y1) sum += tmp[iy * w + x]
+                src[row + x] = sum * inv
+            }
+        }
+    }
+
     /**
-     * Applies pixel-level tone & selective colour adjustments:
-     * Shadows, Highlights, Sharpen (unsharp mask), and Colour Splash.
+     * Cleans photographed documents/pages in-place on [pixels]: estimates local paper lighting
+     * via morphological dilation + smoothing on a compact grid, divides out grey shadows & tint,
+     * and maps paper cleanly to pure white (#FFFFFF) while preserving sharp text & ink.
      */
-    fun applyPixelAdjustments(source: Bitmap, state: PhotoEditState, inPlace: Boolean = false): Bitmap {
-        if (!state.hasPixelAdjustments) return source
+    private fun applyDocumentCleanPixels(pixels: IntArray, w: Int, h: Int, state: PhotoEditState) {
+        val mode = state.docCleanMode
+        if (mode == DocCleanMode.OFF || w < 4 || h < 4) return
+
+        val maxGrid = 128
+        val scale = maxGrid.toFloat() / maxOf(w, h).coerceAtLeast(1)
+        val gw = (w * scale).roundToInt().coerceIn(8, maxGrid).coerceAtMost(w)
+        val gh = (h * scale).roundToInt().coerceIn(8, maxGrid).coerceAtMost(h)
+        val gridSize = gw * gh
+        val bgR = FloatArray(gridSize)
+        val bgG = FloatArray(gridSize)
+        val bgB = FloatArray(gridSize)
+        val counts = IntArray(gridSize)
+
+        val step = (maxOf(w, h) / 512).coerceAtLeast(1)
+        var sy = 0
+        while (sy < h) {
+            val gy = ((sy * gh) / h).coerceIn(0, gh - 1)
+            val rowOff = sy * w
+            val gRowOff = gy * gw
+            var sx = 0
+            while (sx < w) {
+                val gx = ((sx * gw) / w).coerceIn(0, gw - 1)
+                val px = pixels[rowOff + sx]
+                val gi = gRowOff + gx
+                bgR[gi] += ((px ushr 16) and 0xFF).toFloat()
+                bgG[gi] += ((px ushr 8) and 0xFF).toFloat()
+                bgB[gi] += (px and 0xFF).toFloat()
+                counts[gi]++
+                sx += step
+            }
+            sy += step
+        }
+        for (i in 0 until gridSize) {
+            val c = counts[i]
+            if (c > 0) {
+                val inv = 1f / c
+                bgR[i] *= inv
+                bgG[i] *= inv
+                bgB[i] *= inv
+            }
+        }
+
+        val tmp = FloatArray(gridSize)
+        val dilR = (minOf(gw, gh) / 18).coerceIn(3, 6)
+        val blurR = (dilR / 2).coerceIn(2, 4)
+        dilate2D(bgR, tmp, gw, gh, dilR)
+        dilate2D(bgG, tmp, gw, gh, dilR)
+        dilate2D(bgB, tmp, gw, gh, dilR)
+        repeat(2) {
+            boxBlur2D(bgR, tmp, gw, gh, blurR)
+            boxBlur2D(bgG, tmp, gw, gh, blurR)
+            boxBlur2D(bgB, tmp, gw, gh, blurR)
+        }
+
+        val whiten = state.docCleanWhiten.coerceIn(0f, 1f)
+        val contrast = state.docCleanContrast.coerceIn(0f, 1f)
+        val curveLut = IntArray(1024)
+        when (mode) {
+            DocCleanMode.COLOUR -> {
+                val wp = 0.98f - whiten * 0.21f
+                val bp = (0.03f + contrast * 0.22f).coerceAtMost(wp - 0.12f)
+                val invSpan = 1f / (wp - bp)
+                val gamma = (1.0f + contrast * 0.65f).toDouble()
+                for (i in 0..1023) {
+                    val t = ((i / 1023f - bp) * invSpan).coerceIn(0f, 1f)
+                    val v = Math.pow(t.toDouble(), gamma).toFloat()
+                    curveLut[i] = (v * 255f).roundToInt().coerceIn(0, 255)
+                }
+            }
+            DocCleanMode.BW -> {
+                val wp = 0.97f - whiten * 0.22f
+                val bp = (0.06f + contrast * 0.26f).coerceAtMost(wp - 0.12f)
+                val invSpan = 1f / (wp - bp)
+                val gamma = (1.15f + contrast * 0.85f).toDouble()
+                for (i in 0..1023) {
+                    val t = ((i / 1023f - bp) * invSpan).coerceIn(0f, 1f)
+                    val v = Math.pow(t.toDouble(), gamma).toFloat()
+                    curveLut[i] = (v * 255f).roundToInt().coerceIn(0, 255)
+                }
+            }
+            DocCleanMode.HIGH_CONTRAST -> {
+                val wp = 0.95f - whiten * 0.24f
+                val bp = (wp - 0.34f + contrast * 0.16f).coerceIn(0.15f, wp - 0.08f)
+                val invSpan = 1f / (wp - bp)
+                val gamma = (1.10f + contrast * 0.60f).toDouble()
+                for (i in 0..1023) {
+                    val t = ((i / 1023f - bp) * invSpan).coerceIn(0f, 1f)
+                    val s = t * t * (3f - 2f * t)
+                    val v = Math.pow(s.toDouble(), gamma).toFloat()
+                    curveLut[i] = (v * 255f).roundToInt().coerceIn(0, 255)
+                }
+            }
+            DocCleanMode.OFF -> return
+        }
+
+        val x0Arr = IntArray(w)
+        val x1Arr = IntArray(w)
+        val fxArr = FloatArray(w)
+        val scaleX = gw.toFloat() / w.toFloat()
+        val maxGx = (gw - 1).toFloat()
+        for (x in 0 until w) {
+            val gx = ((x + 0.5f) * scaleX - 0.5f).coerceIn(0f, maxGx)
+            val ix = gx.toInt()
+            x0Arr[x] = ix
+            x1Arr[x] = (ix + 1).coerceAtMost(gw - 1)
+            fxArr[x] = gx - ix
+        }
+
+        val scaleY = gh.toFloat() / h.toFloat()
+        val maxGy = (gh - 1).toFloat()
+        val isColour = mode == DocCleanMode.COLOUR
+        val lumWeight = if (mode == DocCleanMode.BW) 0.78f else 0.72f
+        val minWeight = 1f - lumWeight
+
+        for (y in 0 until h) {
+            val gy = ((y + 0.5f) * scaleY - 0.5f).coerceIn(0f, maxGy)
+            val y0 = gy.toInt()
+            val y1 = (y0 + 1).coerceAtMost(gh - 1)
+            val fy = gy - y0
+            val oneMinusFy = 1f - fy
+            val gRow0 = y0 * gw
+            val gRow1 = y1 * gw
+            val rowOff = y * w
+
+            for (x in 0 until w) {
+                val x0 = x0Arr[x]
+                val x1 = x1Arr[x]
+                val fx = fxArr[x]
+                val oneMinusFx = 1f - fx
+
+                val w00 = oneMinusFx * oneMinusFy
+                val w10 = fx * oneMinusFy
+                val w01 = oneMinusFx * fy
+                val w11 = fx * fy
+
+                val i00 = gRow0 + x0
+                val i10 = gRow0 + x1
+                val i01 = gRow1 + x0
+                val i11 = gRow1 + x1
+
+                val lr = (bgR[i00] * w00 + bgR[i10] * w10 + bgR[i01] * w01 + bgR[i11] * w11).coerceAtLeast(42f)
+                val lg = (bgG[i00] * w00 + bgG[i10] * w10 + bgG[i01] * w01 + bgG[i11] * w11).coerceAtLeast(42f)
+                val lb = (bgB[i00] * w00 + bgB[i10] * w10 + bgB[i01] * w01 + bgB[i11] * w11).coerceAtLeast(42f)
+
+                val px = pixels[rowOff + x]
+                val a = (px ushr 24) and 0xFF
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+
+                val nr = (r / lr).coerceIn(0f, 1f)
+                val ng = (g / lg).coerceIn(0f, 1f)
+                val nb = (b / lb).coerceIn(0f, 1f)
+
+                if (isColour) {
+                    val or = curveLut[(nr * 1023f).toInt()]
+                    val og = curveLut[(ng * 1023f).toInt()]
+                    val ob = curveLut[(nb * 1023f).toInt()]
+                    pixels[rowOff + x] = (a shl 24) or (or shl 16) or (og shl 8) or ob
+                } else {
+                    val nLum = 0.299f * nr + 0.587f * ng + 0.114f * nb
+                    val nMin = minOf(nr, minOf(ng, nb))
+                    val n = (lumWeight * nLum + minWeight * nMin).coerceIn(0f, 1f)
+                    val v = curveLut[(n * 1023f).toInt()]
+                    pixels[rowOff + x] = (a shl 24) or (v shl 16) or (v shl 8) or v
+                }
+            }
+        }
+    }
+
+    /** Standalone document-clean bitmap pass used during full-resolution export before ColorMatrix. */
+    fun applyDocumentClean(source: Bitmap, state: PhotoEditState): Bitmap {
+        if (state.docCleanMode == DocCleanMode.OFF) return source
+        val w = source.width
+        val h = source.height
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        applyDocumentCleanPixels(pixels, w, h, state)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    /**
+     * Applies pixel-level document cleaning, tone & selective colour adjustments:
+     * Document Scan/Whiten, Shadows, Highlights, Sharpen (unsharp mask), and Colour Splash.
+     */
+    fun applyPixelAdjustments(
+        source: Bitmap,
+        state: PhotoEditState,
+        inPlace: Boolean = false,
+        includeDocClean: Boolean = true,
+    ): Bitmap {
+        val doDocClean = includeDocClean && state.docCleanMode != DocCleanMode.OFF
+        val doTone = abs(state.shadows) > 0.005f || abs(state.highlights) > 0.005f
+        val doSplash = state.splashColorArgb != null
+        val doSharpen = state.sharpen > 0.005f
+        if (!doDocClean && !doTone && !doSplash && !doSharpen) return source
         val w = source.width
         val h = source.height
         val pixels = IntArray(w * h)
         source.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        val doTone = abs(state.shadows) > 0.005f || abs(state.highlights) > 0.005f
-        val doSplash = state.splashColorArgb != null
+        if (doDocClean) {
+            applyDocumentCleanPixels(pixels, w, h, state)
+        }
         val splashTargetHsv = if (doSplash) {
             FloatArray(3).also { Color.colorToHSV(state.splashColorArgb!!, it) }
         } else null
@@ -1464,16 +1730,26 @@ object PhotoEditorEngine {
                     transformed
                 }
                 try {
-                // Render color-adjusted + tone/sharpen/splash + clone + pixelate + image overlays + vignette + draw + text
-                val colorAdjusted = Bitmap.createBitmap(warped.width, warped.height, Bitmap.Config.ARGB_8888)
-                val colorCanvas = Canvas(colorAdjusted)
-                val colorPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = ColorMatrixColorFilter(buildColorMatrix(state))
+                // Render document clean (before ColorMatrix to match live preview), then ColorMatrix, then tone/sharpen/splash
+                val docCleaned = if (state.docCleanMode != DocCleanMode.OFF) {
+                    applyDocumentClean(warped, state)
+                } else {
+                    warped
                 }
-                colorCanvas.drawBitmap(warped, 0f, 0f, colorPaint)
+                val colorAdjusted = try {
+                    Bitmap.createBitmap(docCleaned.width, docCleaned.height, Bitmap.Config.ARGB_8888).also { bmp ->
+                        val colorCanvas = Canvas(bmp)
+                        val colorPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                            colorFilter = ColorMatrixColorFilter(buildColorMatrix(state))
+                        }
+                        colorCanvas.drawBitmap(docCleaned, 0f, 0f, colorPaint)
+                    }
+                } finally {
+                    if (docCleaned !== warped) docCleaned.recycle()
+                }
 
                 val pixelAdjusted = if (state.hasPixelAdjustments) {
-                    applyPixelAdjustments(colorAdjusted, state, inPlace = true)
+                    applyPixelAdjustments(colorAdjusted, state, inPlace = true, includeDocClean = false)
                 } else {
                     colorAdjusted
                 }

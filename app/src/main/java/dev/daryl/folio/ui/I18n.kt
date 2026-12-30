@@ -491,6 +491,12 @@ object I18n {
         "Select 2–6 images to create a collage" to "Selecciona entre 2 y 6 imágenes para crear un collage",
 
         // New photo editor tools
+        "Scan" to "Escanear",
+        "Colour" to "Color",
+        "Sharp B&W" to "B/N nítido",
+        "Whiten" to "Blanquear",
+        "Whitens grey paper shadows and sharpens text ready for printing" to
+            "Blanquea las sombras grises del papel y realza el texto listo para imprimir",
         "Splash" to "Color",
         "Shadows" to "Sombras",
         "Highlights" to "Luces",

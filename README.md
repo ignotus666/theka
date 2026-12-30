@@ -42,6 +42,7 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 - **Editor** *(with 30-step global Undo/Redo & orientation-safe state)*:
   - **Crop & Transform**: Aspect ratios, free crop handles, rotate, flip.
   - **Adjust & Filters**: Brightness, Contrast, Shadows, Highlights, Saturation, Warmth, Sharpen, Vignette, preset filters, and **Colour Splash** (selective colour).
+  - **Document Scan & Whiten**: Cleans up photographed pages by flattening uneven lighting and whitening grey paper shadows to pure white ready for printing (**Colour**, **B&W**, and **Sharp B&W** modes with **Whiten** and **Contrast** sliders).
   - **Cutout & Background Blur**: Freehand & straight-line Polygon tracing, floating magnifier loupe, 2-finger zoom/pan, outline Nudge refinement, Keep/Cut/Blur Background bokeh, Soft Edge, Trim Margins, and transparent PNG export.
   - **Add & Distort**: Overlay saved cutouts or images; 32×32 mesh warp (2-finger squeeze/stretch & 1-finger push).
   - **Draw & Annotate**: Pen, Highlighter, Shapes & Arrows (Arrow, Line, Box, Circle), **Clone / Healing Brush**, progressive 5-level **Blur** (Brush, Box, Circle, and Freehand Area), Hard/Soft **Erase**, Eyedropper colour picker, Text & Speech/Thought Bubbles.

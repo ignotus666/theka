@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -140,6 +141,7 @@ import dev.daryl.folio.data.BlurShape
 import dev.daryl.folio.data.BrushMode
 import dev.daryl.folio.data.CutoutMode
 import dev.daryl.folio.data.CutoutSelection
+import dev.daryl.folio.data.DocCleanMode
 import dev.daryl.folio.data.DrawStroke
 import dev.daryl.folio.data.ExportFormat
 import dev.daryl.folio.data.FileTypes
@@ -173,6 +175,7 @@ private enum class EditorTab(val label: String, val icon: ImageVector) {
     CROP("Crop", Icons.Rounded.Crop),
     ADJUST("Adjust", Icons.Rounded.Tune),
     FILTERS("Filters", Icons.Rounded.AutoFixHigh),
+    SCAN("Scan", Icons.Rounded.DocumentScanner),
     SPLASH("Splash", Icons.Rounded.Colorize),
     CUTOUT("Cutout", Icons.Rounded.ContentCut),
     OVERLAY("Add", Icons.Rounded.AddPhotoAlternate),
@@ -371,10 +374,13 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
         if (all.isEmpty()) src else PhotoEditorEngine.applyMeshWarp(src, all)
     }
 
-    // Live pixel-adjusted preview bitmap (Shadows, Highlights, Sharpen, Colour Splash)
+    // Live pixel-adjusted preview bitmap (Document Scan/Whiten, Shadows, Highlights, Sharpen, Colour Splash)
     var pixelAdjustedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(
         warpedBitmap,
+        edit.docCleanMode,
+        edit.docCleanWhiten,
+        edit.docCleanContrast,
         edit.shadows,
         edit.highlights,
         edit.sharpen,
@@ -856,6 +862,14 @@ fun PhotoEditorScreen(vm: MainViewModel, screen: Screen.PhotoEditor) {
                     EditorTab.FILTERS -> FilterControls(
                         selected = edit.filter,
                         onSelect = { commitEdit(edit.copy(filter = it)) },
+                    )
+                    EditorTab.SCAN -> DocCleanControls(
+                        mode = edit.docCleanMode,
+                        whiten = edit.docCleanWhiten,
+                        contrast = edit.docCleanContrast,
+                        onModeChange = { mode -> commitEdit(edit.copy(docCleanMode = mode)) },
+                        onWhitenChange = { v -> edit = edit.copy(docCleanWhiten = v) },
+                        onContrastChange = { v -> edit = edit.copy(docCleanContrast = v) },
                     )
                     EditorTab.SPLASH -> SplashControls(
                         colorArgb = edit.splashColorArgb,
@@ -2092,6 +2106,80 @@ private fun FilterControls(selected: PhotoFilter, onSelect: (PhotoFilter) -> Uni
                 selected = filter == selected,
                 onClick = { onSelect(filter) },
                 label = { Text(t(filter.label)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DocCleanControls(
+    mode: DocCleanMode,
+    whiten: Float,
+    contrast: Float,
+    onModeChange: (DocCleanMode) -> Unit,
+    onWhitenChange: (Float) -> Unit,
+    onContrastChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(DocCleanMode.entries) { item ->
+                FilterChip(
+                    selected = mode == item,
+                    onClick = { onModeChange(item) },
+                    label = { Text(t(item.label)) },
+                )
+            }
+        }
+        if (mode != DocCleanMode.OFF) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t("Whiten"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.width(68.dp),
+                )
+                Slider(
+                    value = whiten,
+                    onValueChange = onWhitenChange,
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${(whiten * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.width(36.dp),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t("Contrast"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.width(68.dp),
+                )
+                Slider(
+                    value = contrast,
+                    onValueChange = onContrastChange,
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${(contrast * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.width(36.dp),
+                )
+            }
+        } else {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                t("Whitens grey paper shadows and sharpens text ready for printing"),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.72f),
             )
         }
     }
