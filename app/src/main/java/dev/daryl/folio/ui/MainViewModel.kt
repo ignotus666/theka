@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import dev.daryl.folio.data.AccentPalette
 import dev.daryl.folio.data.AppLanguage
 import dev.daryl.folio.data.Archives
+import dev.daryl.folio.data.CategoryFolder
 import dev.daryl.folio.data.DeleteBehavior
 import dev.daryl.folio.data.DocumentParser
 import dev.daryl.folio.data.FileCategory
@@ -70,6 +71,7 @@ sealed interface Screen {
     data object Trash : Screen
     data object StorageAnalyzer : Screen
     data object Settings : Screen
+    data object ManageFolders : Screen
     data class ArchiveBrowser(val archive: File) : Screen
     data class TextViewer(val item: FileItem, val startEditing: Boolean = false) : Screen
     data class PdfViewer(val item: FileItem) : Screen
@@ -164,6 +166,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var pinnedFolders by mutableStateOf(settings.pinnedFolders)
         private set
     var hiddenGalleryFolders by mutableStateOf(settings.hiddenGalleryFolders)
+        private set
+    var includedGalleryFolders by mutableStateOf(settings.includedGalleryFolders)
         private set
     var favorites by mutableStateOf(settings.favorites)
         private set
@@ -276,6 +280,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         showHidden = showHidden,
                         includeAudioFolders = showAudioFolders,
                         hiddenFolders = hiddenGalleryFolders,
+                        includedFolders = includedGalleryFolders,
                     )
                 }.getOrDefault(emptyList())
             }
@@ -325,6 +330,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openSettings() {
         if (screen is Screen.Settings) return
         stack += Screen.Settings
+    }
+
+    fun openManageFolders() {
+        if (screen is Screen.ManageFolders) return
+        if (volumes.isEmpty()) refreshHome()
+        stack += Screen.ManageFolders
     }
 
     fun openWifiTransfer(files: List<File> = emptyList(), uploadDir: File? = null) {
@@ -481,20 +492,144 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         message(if (path in updated) "Pinned to drawer" else "Unpinned from drawer")
     }
 
-    fun hideFolderFromGallery(folder: File) {
-        val updated = hiddenGalleryFolders + folder.absolutePath
-        hiddenGalleryFolders = updated
-        settings.hiddenGalleryFolders = updated
+    private fun applyFolderRules(hidden: Set<String>, included: Set<String>) {
+        hiddenGalleryFolders = hidden
+        includedGalleryFolders = included
+        settings.hiddenGalleryFolders = hidden
+        settings.includedGalleryFolders = included
+        mediaCache = emptyMap()
         refreshHome()
-        message("Hidden \"${folder.name}\" from Gallery")
     }
 
-    fun unhideGalleryFolder(path: String) {
-        val updated = hiddenGalleryFolders - path
-        hiddenGalleryFolders = updated
-        settings.hiddenGalleryFolders = updated
-        refreshHome()
-        message("Folder restored to Gallery")
+    fun hideFolderFromGallery(folder: File) {
+        viewModelScope.launch {
+            val (nextHidden, nextIncluded) = withContext(Dispatchers.IO) {
+                val canon = MediaQueries.canonicalDir(folder)
+                val key = MediaQueries.dirKey(canon)
+                val cleanedIncluded = includedGalleryFolders.filterNot {
+                    MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                }.toSet()
+                val cleanedHidden = hiddenGalleryFolders.filterNot {
+                    MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                }.toSet() + canon.absolutePath
+                cleanedHidden to cleanedIncluded
+            }
+            applyFolderRules(nextHidden, nextIncluded)
+            message("Hidden \"${folder.name}\" from Gallery")
+        }
+    }
+
+    fun setChecklistFolderIncluded(folder: File, include: Boolean) {
+        viewModelScope.launch {
+            val (nextHidden, nextIncluded) = withContext(Dispatchers.IO) {
+                val canon = MediaQueries.canonicalDir(folder)
+                val key = MediaQueries.dirKey(canon)
+                if (include) {
+                    val remainingHidden = hiddenGalleryFolders.filterNot {
+                        MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                    }.toSet()
+                    val remHiddenKeys = remainingHidden.mapTo(HashSet()) { MediaQueries.dirKey(it) }
+                    val curIncludedKeys = includedGalleryFolders.mapTo(HashSet()) { MediaQueries.dirKey(it) }
+                    val stillExcluded = MediaQueries.isExcludedByRules(key, remHiddenKeys, curIncludedKeys)
+                    val updatedIncluded = if (stillExcluded) {
+                        includedGalleryFolders.filterNot { MediaQueries.dirKey(it) == key }.toSet() + canon.absolutePath
+                    } else {
+                        includedGalleryFolders
+                    }
+                    remainingHidden to updatedIncluded
+                } else {
+                    val remainingIncluded = includedGalleryFolders.filterNot {
+                        MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                    }.toSet()
+                    val cleanedHidden = hiddenGalleryFolders.filterNot {
+                        MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                    }.toSet()
+                    val cleanedHiddenKeys = cleanedHidden.mapTo(HashSet()) { MediaQueries.dirKey(it) }
+                    val remIncludedKeys = remainingIncluded.mapTo(HashSet()) { MediaQueries.dirKey(it) }
+                    val alreadyExcluded = MediaQueries.isExcludedByRules(key, cleanedHiddenKeys, remIncludedKeys)
+                    val updatedHidden = if (alreadyExcluded) {
+                        cleanedHidden
+                    } else {
+                        cleanedHidden + canon.absolutePath
+                    }
+                    updatedHidden to remainingIncluded
+                }
+            }
+            applyFolderRules(nextHidden, nextIncluded)
+        }
+    }
+
+    fun addExcludedFolder(dir: File) {
+        viewModelScope.launch {
+            val (nextHidden, nextIncluded) = withContext(Dispatchers.IO) {
+                val canon = MediaQueries.canonicalDir(dir)
+                val key = MediaQueries.dirKey(canon)
+                val cleanedIncluded = includedGalleryFolders.filterNot {
+                    MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                }.toSet()
+                val cleanedHidden = hiddenGalleryFolders.filterNot {
+                    MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                }.toSet() + canon.absolutePath
+                cleanedHidden to cleanedIncluded
+            }
+            applyFolderRules(nextHidden, nextIncluded)
+            message("Excluded \"${dir.name.ifEmpty { dir.absolutePath }}\"")
+        }
+    }
+
+    fun addIncludedFolder(dir: File) {
+        viewModelScope.launch {
+            val (nextHidden, nextIncluded) = withContext(Dispatchers.IO) {
+                val canon = MediaQueries.canonicalDir(dir)
+                val key = MediaQueries.dirKey(canon)
+                val cleanedHidden = hiddenGalleryFolders.filterNot {
+                    MediaQueries.matchesRule(MediaQueries.dirKey(it), key)
+                }.toSet()
+                val cleanedIncluded = includedGalleryFolders.filterNot {
+                    MediaQueries.dirKey(it) == key
+                }.toSet() + canon.absolutePath
+                cleanedHidden to cleanedIncluded
+            }
+            applyFolderRules(nextHidden, nextIncluded)
+            message("Included \"${dir.name.ifEmpty { dir.absolutePath }}\"")
+        }
+    }
+
+    fun removeExcludedRule(path: String) {
+        viewModelScope.launch {
+            val nextHidden = withContext(Dispatchers.IO) {
+                val key = MediaQueries.dirKey(path)
+                hiddenGalleryFolders.filterNot { it == path || MediaQueries.dirKey(it) == key }.toSet()
+            }
+            applyFolderRules(nextHidden, includedGalleryFolders)
+            message("Exclusion removed")
+        }
+    }
+
+    fun removeIncludedRule(path: String) {
+        viewModelScope.launch {
+            val nextIncluded = withContext(Dispatchers.IO) {
+                val key = MediaQueries.dirKey(path)
+                includedGalleryFolders.filterNot { it == path || MediaQueries.dirKey(it) == key }.toSet()
+            }
+            applyFolderRules(hiddenGalleryFolders, nextIncluded)
+            message("Included folder removed")
+        }
+    }
+
+    fun resetFolderFilters() {
+        applyFolderRules(emptySet(), emptySet())
+        message("Folder filters reset")
+    }
+
+    suspend fun loadAllManageableFolders(): List<CategoryFolder> = withContext(Dispatchers.IO) {
+        runCatching {
+            MediaQueries.queryAllCategoryFolders(
+                context = context,
+                showHidden = showHidden,
+                includedFolders = includedGalleryFolders,
+            )
+        }.getOrDefault(emptyList())
     }
 
     fun updateThemeMode(mode: ThemeMode) {
@@ -1122,7 +1257,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .sortedByDescending { it.lastModified }
             } else {
                 runCatching {
-                    MediaQueries.query(context, filter, recentDays = if (recent) 30 else null, showHidden = showHidden)
+                    MediaQueries.query(
+                        context = context,
+                        filter = filter,
+                        recentDays = if (recent) 30 else null,
+                        showHidden = showHidden,
+                        excludedFolders = hiddenGalleryFolders,
+                        includedFolders = includedGalleryFolders,
+                    )
                 }.getOrDefault(emptyList())
             }
         }
@@ -1284,6 +1426,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleHidden() {
         showHidden = !showHidden
         settings.showHidden = showHidden
+        mediaCache = emptyMap()
         reloadCurrent()
     }
 

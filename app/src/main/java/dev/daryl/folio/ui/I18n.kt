@@ -72,6 +72,31 @@ object I18n {
         REGEX_CHARS.matchEntire(en)?.let { return "Caracteres: ${it.groupValues[1]}" }
         REGEX_PARAS.matchEntire(en)?.let { return "Párrafos: ${it.groupValues[1]}" }
         REGEX_COPIED_LABEL.matchEntire(en)?.let { return "${it.groupValues[1]} (Copiado)" }
+        REGEX_EXCLUDED_VIA.matchEntire(en)?.let { return "Excluida por ${it.groupValues[1]}" }
+        REGEX_EXCLUDED_MSG.matchEntire(en)?.let { return "«${it.groupValues[1]}» excluida" }
+        REGEX_INCLUDED_MSG.matchEntire(en)?.let { return "«${it.groupValues[1]}» incluida" }
+        REGEX_HIDDEN_GALLERY_MSG.matchEntire(en)?.let { return "«${it.groupValues[1]}» ocultada de la Galería" }
+        REGEX_EXC_INC_COUNT.matchEntire(en)?.let {
+            val e = it.groupValues[1]
+            val i = it.groupValues[2]
+            val eWord = if (e == "1") "excluida" else "excluidas"
+            val iWord = if (i == "1") "incluida" else "incluidas"
+            return "$e $eWord • $i $iWord"
+        }
+        REGEX_EXC_COUNT.matchEntire(en)?.let {
+            val e = it.groupValues[1]
+            return if (e == "1") "1 excluida" else "$e excluidas"
+        }
+        REGEX_INC_COUNT.matchEntire(en)?.let {
+            val i = it.groupValues[1]
+            return if (i == "1") "1 incluida" else "$i incluidas"
+        }
+        REGEX_ALL_COUNT.matchEntire(en)?.let { return "Todas (${it.groupValues[1]})" }
+        REGEX_SHOWN_COUNT.matchEntire(en)?.let { return "Mostradas (${it.groupValues[1]})" }
+        REGEX_EXCLUDED_TAB_COUNT.matchEntire(en)?.let { return "Excluidas (${it.groupValues[1]})" }
+        REGEX_SUBFOLDERS.matchEntire(en)?.let { return "${it.groupValues[1]} subcarpetas" }
+        REGEX_DIRECT_FILES.matchEntire(en)?.let { return "${it.groupValues[1]} archivos directos" }
+        REGEX_ALL_OF.matchEntire(en)?.let { return "Todo en ${it.groupValues[1]}" }
         return en
     }
 
@@ -93,6 +118,19 @@ object I18n {
     private val REGEX_CHARS = Regex("""^Characters: (\d+)$""")
     private val REGEX_PARAS = Regex("""^Paragraphs: (\d+)$""")
     private val REGEX_COPIED_LABEL = Regex("""^(.+) \(Copied\)$""")
+    private val REGEX_EXCLUDED_VIA = Regex("""^Excluded via (.+)$""")
+    private val REGEX_EXCLUDED_MSG = Regex("""^Excluded "(.+)"$""")
+    private val REGEX_INCLUDED_MSG = Regex("""^Included "(.+)"$""")
+    private val REGEX_HIDDEN_GALLERY_MSG = Regex("""^Hidden "(.+)" from Gallery$""")
+    private val REGEX_EXC_INC_COUNT = Regex("""^(\d+) excluded • (\d+) included$""")
+    private val REGEX_EXC_COUNT = Regex("""^(\d+) excluded$""")
+    private val REGEX_INC_COUNT = Regex("""^(\d+) included$""")
+    private val REGEX_ALL_COUNT = Regex("""^All \((\d+)\)$""")
+    private val REGEX_SHOWN_COUNT = Regex("""^Shown \((\d+)\)$""")
+    private val REGEX_EXCLUDED_TAB_COUNT = Regex("""^Excluded \((\d+)\)$""")
+    private val REGEX_SUBFOLDERS = Regex("""^(\d+) subfolders$""")
+    private val REGEX_DIRECT_FILES = Regex("""^(\d+) direct files$""")
+    private val REGEX_ALL_OF = Regex("""^All of (.+)$""")
 
     private val ES_EXACT: Map<String, String> = mapOf(
         // App & Navigation
@@ -279,6 +317,36 @@ object I18n {
         "Include music album folders containing cover images" to "Incluir carpetas de álbumes de música con carátulas",
         "Hidden Gallery folders" to "Carpetas ocultas de la Galería",
         "Unhide" to "Mostrar",
+        "Manage folders" to "Gestionar carpetas",
+        "Exclude or include folders in Gallery & Recent" to "Excluir o incluir carpetas en Galería y Recientes",
+        "Filter folders…" to "Filtrar carpetas…",
+        "Excluded folders are hidden from Gallery, Recent and category tabs, but remain accessible in the file tree drawer. Included folders also scan hidden or .nomedia directories." to
+            "Las carpetas excluidas se ocultan de la Galería, Recientes y pestañas de categorías, pero siguen siendo accesibles en el árbol de archivos. Las carpetas incluidas también escanean directorios ocultos o con .nomedia.",
+        "Exclude folder" to "Excluir carpeta",
+        "Include folder" to "Incluir carpeta",
+        "Folder rules" to "Reglas de carpetas",
+        "Detected folders" to "Carpetas detectadas",
+        "All categories" to "Todas las categorías",
+        "All folders" to "Todas las carpetas",
+        "Subfolders" to "Subcarpetas",
+        "1 subfolder" to "1 subcarpeta",
+        "1 direct file" to "1 archivo directo",
+        "No folders found" to "No se encontraron carpetas",
+        "Shown" to "Mostradas",
+        "Excluded" to "Excluida",
+        "Included" to "Incluida",
+        "No excluded folders" to "No hay carpetas excluidas",
+        "No shown folders" to "No hay carpetas mostradas",
+        "Reset folder filters?" to "¿Restablecer filtros de carpetas?",
+        "All excluded and included folder rules will be cleared." to "Se eliminarán todas las reglas de carpetas excluidas e incluidas.",
+        "Hides this folder and its subfolders" to "Oculta esta carpeta y sus subcarpetas",
+        "Includes folder even if hidden or .nomedia" to "Incluye la carpeta aunque esté oculta o tenga .nomedia",
+        "Show hidden folders" to "Mostrar carpetas ocultas",
+        "Exclude this folder" to "Excluir esta carpeta",
+        "Include this folder" to "Incluir esta carpeta",
+        "Exclusion removed" to "Exclusión eliminada",
+        "Included folder removed" to "Carpeta incluida eliminada",
+        "Folder filters reset" to "Filtros de carpetas restablecidos",
         "Browsing & Files" to "Exploración y archivos",
         "Display dotfiles and hidden folders in file browser" to "Mostrar archivos y carpetas ocultos en el explorador",
         "Default folder view" to "Vista predeterminada de carpetas",

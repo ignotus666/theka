@@ -69,6 +69,7 @@ import dev.daryl.folio.ui.screens.BrowserScreen
 import dev.daryl.folio.ui.screens.CollageScreen
 import dev.daryl.folio.ui.screens.DocumentViewerScreen
 import dev.daryl.folio.ui.screens.HomeScreen
+import dev.daryl.folio.ui.screens.ManageFoldersScreen
 import dev.daryl.folio.ui.screens.MediaScreen
 import dev.daryl.folio.ui.screens.FtpServerScreen
 import dev.daryl.folio.ui.screens.PdfViewerScreen
@@ -435,6 +436,7 @@ private fun App(vm: MainViewModel) {
                     Screen.Trash -> TrashScreen(vm, snackbar)
                     Screen.StorageAnalyzer -> StorageAnalyzerScreen(vm, dialogs, snackbar)
                     Screen.Settings -> SettingsScreen(vm, snackbar)
+                    Screen.ManageFolders -> ManageFoldersScreen(vm, snackbar)
                     is Screen.ArchiveBrowser -> ArchiveBrowserScreen(vm, screen, snackbar)
                     is Screen.TextViewer -> TextViewerScreen(vm, screen, snackbar)
                     is Screen.PdfViewer -> PdfViewerScreen(vm, screen, snackbar)

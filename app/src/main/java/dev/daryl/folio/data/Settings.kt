@@ -181,6 +181,10 @@ class Settings(context: Context) {
         get() = prefs.getStringSet("hidden_gallery_folders", emptySet())?.toSet() ?: emptySet()
         set(v) = prefs.edit().putStringSet("hidden_gallery_folders", v).apply()
 
+    var includedGalleryFolders: Set<String>
+        get() = prefs.getStringSet("included_gallery_folders", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("included_gallery_folders", v).apply()
+
     var favorites: Set<String>
         get() = prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
         set(v) = prefs.edit().putStringSet("favorites", v).apply()

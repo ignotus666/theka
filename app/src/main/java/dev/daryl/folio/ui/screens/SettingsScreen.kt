@@ -29,7 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -56,7 +56,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.daryl.folio.data.AccentPalette
 import dev.daryl.folio.data.AppLanguage
@@ -75,7 +74,6 @@ import dev.daryl.folio.ui.t
 import dev.daryl.folio.ui.theme.swatchColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -286,27 +284,26 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
                         onCheckedChange = { vm.toggleShowAudioFolders() },
                     )
 
-                    if (vm.hiddenGalleryFolders.isNotEmpty()) {
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        SettingLabel(t("Hidden Gallery folders"))
-                        vm.hiddenGalleryFolders.forEach { path ->
-                            val folder = File(path)
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(folder.name.ifEmpty { path }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(path, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                TextButton(onClick = { vm.unhideGalleryFolder(path) }) {
-                                    Icon(Icons.Rounded.Visibility, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(t("Unhide"))
-                                }
-                            }
-                        }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+                    val excludedCount = vm.hiddenGalleryFolders.size
+                    val includedCount = vm.includedGalleryFolders.size
+                    val manageFoldersSubtitle = when {
+                        excludedCount > 0 && includedCount > 0 ->
+                            t("$excludedCount excluded • $includedCount included")
+                        excludedCount > 0 ->
+                            t("$excludedCount excluded")
+                        includedCount > 0 ->
+                            t("$includedCount included")
+                        else ->
+                            t("Exclude or include folders in Gallery & Recent")
                     }
+                    SettingsNavRow(
+                        icon = Icons.Rounded.PhotoLibrary,
+                        title = t("Manage folders"),
+                        subtitle = manageFoldersSubtitle,
+                        onClick = { vm.openManageFolders() },
+                    )
                 }
             }
 
