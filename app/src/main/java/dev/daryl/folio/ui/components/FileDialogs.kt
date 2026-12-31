@@ -41,6 +41,11 @@ fun openItem(item: FileItem, vm: MainViewModel, dialogs: FileDialogState, contex
         item.category == FileCategory.PDF -> vm.openPdfViewer(item)
         DocumentParser.isSupported(item.file) -> vm.openDocumentViewer(item)
         item.category == FileCategory.TEXT || item.category == FileCategory.CODE -> vm.openTextViewer(item)
+        item.category == FileCategory.AUDIO -> vm.playAudioTargets(
+            context,
+            listOf(item.file),
+            titleHint = item.file.nameWithoutExtension.ifEmpty { item.name },
+        )
         FileTypes.extension(item.name) == "apk" -> FileIntents.installApk(context, item.file)
         FileTypes.isArchive(item.file) -> dialogs.sheetItem = item
         else -> FileIntents.open(context, item.file)
@@ -60,6 +65,7 @@ fun FileDialogs(state: FileDialogState, vm: MainViewModel, showInFolder: Boolean
             onAction = { action ->
                 state.sheetItem = null
                 when (action) {
+                    FileAction.PLAY_ALL -> vm.playAudioTargets(context, listOf(item.file), titleHint = item.name)
                     FileAction.INSTALL -> FileIntents.installApk(context, item.file)
                     FileAction.PEEK_ARCHIVE -> vm.openArchiveBrowser(item.file)
                     FileAction.OPEN_WITH -> FileIntents.open(context, item.file, chooser = true)

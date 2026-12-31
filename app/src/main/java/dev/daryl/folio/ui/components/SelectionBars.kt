@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenu
@@ -85,6 +86,7 @@ fun SelectionBottomBar(
     onFavorite: (() -> Unit)? = null,
     allFavorites: Boolean = false,
     inFavoritesView: Boolean = false,
+    onPlay: (() -> Unit)? = null,
     onCollage: (() -> Unit)? = null,
     onDetails: () -> Unit,
 ) {
@@ -108,6 +110,21 @@ fun SelectionBottomBar(
                 BarAction(Icons.Rounded.ContentCopy, t("Copy"), onClick = onCopy, modifier = Modifier.weight(1f))
                 BarAction(Icons.Rounded.ContentCut, t("Move"), onClick = onCut, modifier = Modifier.weight(1f))
                 BarAction(Icons.Rounded.Share, t("Share"), onClick = onShare, modifier = Modifier.weight(1f))
+            } else if (onPlay != null) {
+                BarAction(
+                    Icons.Rounded.PlayArrow, t("Play"),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = onPlay,
+                    modifier = Modifier.weight(1f),
+                )
+                BarAction(Icons.Rounded.ContentCopy, t("Copy"), onClick = onCopy, modifier = Modifier.weight(1f))
+                BarAction(Icons.Rounded.ContentCut, t("Move"), onClick = onCut, modifier = Modifier.weight(1f))
+                BarAction(
+                    Icons.Rounded.Delete, t("Delete"),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = onDelete,
+                    modifier = Modifier.weight(1f),
+                )
             } else {
                 BarAction(Icons.Rounded.ContentCopy, t("Copy"), onClick = onCopy, modifier = Modifier.weight(1f))
                 BarAction(Icons.Rounded.ContentCut, t("Move"), onClick = onCut, modifier = Modifier.weight(1f))
@@ -122,6 +139,13 @@ fun SelectionBottomBar(
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 BarAction(Icons.Rounded.MoreVert, t("More"), onClick = { moreMenu = true })
                 DropdownMenu(moreMenu, onDismissRequest = { moreMenu = false }) {
+                    if (onPlay != null && !inFavoritesView) {
+                        DropdownMenuItem(
+                            text = { Text(t("Share")) },
+                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                            onClick = { onShare(); moreMenu = false },
+                        )
+                    }
                     if (onCollage != null) {
                         DropdownMenuItem(
                             text = { Text(t("Create collage")) },

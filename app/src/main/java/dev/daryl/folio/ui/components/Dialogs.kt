@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SdCard
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.daryl.folio.data.FileCategory
 import dev.daryl.folio.data.FileItem
 import dev.daryl.folio.data.FileOperations
 import dev.daryl.folio.data.FileTypes
@@ -95,6 +97,7 @@ import java.io.File
 import java.security.MessageDigest
 
 enum class FileAction(val label: String, val icon: ImageVector) {
+    PLAY_ALL("Play all", Icons.Rounded.PlayArrow),
     INSTALL("Install", Icons.Rounded.Android),
     PEEK_ARCHIVE("Browse contents", Icons.Rounded.FolderOpen),
     OPEN_WITH("Open with…", Icons.AutoMirrored.Rounded.OpenInNew),
@@ -127,7 +130,22 @@ fun FileActionsSheet(
 ) {
     val isArchive = FileTypes.isArchive(item.file)
     val isApk = !item.isDirectory && FileTypes.extension(item.name) == "apk"
+    val folderHasAudio by produceState(initialValue = false, key1 = item.path) {
+        if (!item.isDirectory) {
+            value = false
+        } else {
+            value = withContext(Dispatchers.IO) {
+                val kids = item.file.listFiles() ?: return@withContext false
+                if (kids.any { it.isFile && FileTypes.category(it, false) == FileCategory.AUDIO }) return@withContext true
+                kids.any { sub ->
+                    sub.isDirectory && !sub.name.startsWith(".") &&
+                        sub.listFiles()?.any { it.isFile && FileTypes.category(it, false) == FileCategory.AUDIO } == true
+                }
+            }
+        }
+    }
     val actions = buildList {
+        if (item.isDirectory && folderHasAudio) add(FileAction.PLAY_ALL)
         if (isApk) add(FileAction.INSTALL)
         if (isArchive) {
             add(FileAction.PEEK_ARCHIVE)

@@ -25,7 +25,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Lets Cabinet locate the system package installer & Lens/OCR apps directly (Android 11+ package visibility) -->
+    <!-- Lets Theka locate the system package installer, Lens/OCR apps & audio players directly (Android 11+ package visibility) -->
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -34,6 +34,18 @@
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="audio/x-mpegurl" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/x-mpegURL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="audio/*" />
         </intent>
     </queries>
 

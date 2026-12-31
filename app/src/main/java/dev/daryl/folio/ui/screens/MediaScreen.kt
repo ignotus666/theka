@@ -16,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -223,6 +224,7 @@ fun MediaScreen(
                 val selItems = selectedItems()
                 val selImages = selItems.filter { it.category == FileCategory.IMAGE }
                 val allFav = selection.isNotEmpty() && selection.all { it.absolutePath in vm.favorites }
+                val canPlaySelection = !screen.recent && screen.filter == MediaFilter.AUDIO && selItems.isNotEmpty()
                 SelectionBottomBar(
                     onCopy = { vm.openDestinationPicker(selection.toList(), move = false) },
                     onCut = { vm.openDestinationPicker(selection.toList(), move = true) },
@@ -235,6 +237,9 @@ fun MediaScreen(
                     onFavorite = { vm.toggleFavorites(selection.toList()) },
                     allFavorites = allFav,
                     inFavoritesView = screen.filter == MediaFilter.FAVORITES,
+                    onPlay = if (canPlaySelection) {
+                        { vm.playAudioTargets(context, selItems.map { it.file }, titleHint = selItems.singleOrNull()?.name) }
+                    } else null,
                     onCollage = if (selImages.size in 2..6) { { vm.openCollage(selImages) } } else null,
                     onDetails = { dialogs.detailsItems = selItems },
                 )
@@ -752,6 +757,7 @@ private fun AudioLibraryPage(
                         else vm.openFolder(album.folder, galleryMode = false)
                     },
                     onLongClick = { vm.toggleSelection(album.folder) },
+                    onPlay = { vm.playAudioTargets(context, listOf(album.folder), titleHint = album.name) },
                     onMore = {
                         dialogs.sheetItem = FileItem.from(album.folder, countChildren = false)
                             .copy(childCount = album.trackCount)
@@ -846,6 +852,7 @@ private fun AudioLibraryPage(
                             else vm.openFolder(album.folder, galleryMode = false)
                         },
                         onLongClick = { vm.toggleSelection(album.folder) },
+                        onPlay = { vm.playAudioTargets(context, listOf(album.folder), titleHint = album.name) },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -901,6 +908,7 @@ private fun AudioAlbumTile(
     columns: Int,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -939,23 +947,26 @@ private fun AudioAlbumTile(
             )
         }
 
-        // Subtle album icon badge in top-left
-        val badgeSize = if (columns >= 4) 20.dp else if (columns == 3) 24.dp else 28.dp
-        Box(
-            Modifier
-                .align(Alignment.TopStart)
-                .padding(if (columns >= 3) 5.dp else 8.dp)
-                .size(badgeSize)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.55f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Rounded.Album,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(badgeSize * 0.62f),
-            )
+        // 1-tap Play album button in top-left (always clear of scrollbar & top-right selection checkbox)
+        if (!selectionMode) {
+            val playSize = when (columns) { 2 -> 36.dp; 3 -> 30.dp; else -> 26.dp }
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(if (columns >= 3) 5.dp else 8.dp)
+                    .size(playSize)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable(onClick = onPlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = t("Play all"),
+                    tint = Color.White,
+                    modifier = Modifier.size(playSize * 0.62f),
+                )
+            }
         }
 
         val padH = when (columns) { 2 -> 12.dp; 3 -> 8.dp; else -> 6.dp }
@@ -1036,6 +1047,7 @@ private fun AudioAlbumRow(
     selectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onPlay: () -> Unit,
     onMore: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1121,12 +1133,21 @@ private fun AudioAlbumRow(
             if (selecting) {
                 Checkbox(checked = selected, onCheckedChange = { onClick() })
             } else {
-                IconButton(onClick = onMore) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = "More options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onPlay) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = t("Play all"),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(onClick = onMore) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "More options",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

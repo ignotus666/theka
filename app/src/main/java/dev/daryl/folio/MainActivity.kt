@@ -19,6 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,13 +27,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,6 +68,7 @@ import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.Screen
 import dev.daryl.folio.ui.components.FileDialogs
 import dev.daryl.folio.ui.components.FileTreeDrawer
+import dev.daryl.folio.ui.components.NowPlayingBar
 import dev.daryl.folio.ui.components.ProgressDialog
 import dev.daryl.folio.ui.components.rememberFileDialogState
 import dev.daryl.folio.ui.screens.ArchiveBrowserScreen
@@ -444,6 +451,31 @@ private fun App(vm: MainViewModel) {
                     is Screen.WifiTransfer -> WifiTransferScreen(vm, screen)
                     is Screen.FtpServer -> FtpServerScreen(vm, screen)
                     is Screen.PickDestination -> PickDestinationScreen(vm, screen, snackbar)
+                }
+            }
+
+            val playingState = vm.nowPlaying
+            val showNowPlaying = playingState != null &&
+                vm.selection.isEmpty() &&
+                (vm.screen is Screen.Gallery || vm.screen is Screen.Media || vm.screen is Screen.Browser || vm.screen is Screen.GlobalSearch)
+            AnimatedVisibility(
+                visible = showNowPlaying,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                playingState?.let { state ->
+                    NowPlayingBar(
+                        state = state,
+                        onOpenPlayer = { vm.openMediaPlayer(ctx) },
+                        onPlayPause = { vm.toggleMediaPlayPause(ctx) },
+                        onPrevious = { vm.mediaSkipPrevious(ctx) },
+                        onNext = { vm.mediaSkipNext(ctx) },
+                        onDismiss = vm::dismissNowPlaying,
+                    )
                 }
             }
         }

@@ -8,9 +8,12 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import dev.daryl.folio.data.FileTypes
@@ -107,6 +110,156 @@ object FileIntents {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Share"))
+    }
+
+    /**
+     * Writes a temporary UTF-8 `.m3u8` playlist referencing [tracks] using RFC-3986 encoded
+     * `file:///` URIs so VLC and other external audio players resolve every track reliably even
+     * when the playlist itself is handed over via a `content://` FileProvider URI.
+     * Call on a background thread.
+     */
+    fun writePlaylistFile(context: Context, tracks: List<File>, title: String): File {
+        val dir = File(context.cacheDir, "playlists").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
+        dir.listFiles()?.forEach { old ->
+            if (old.isFile && old.lastModified() < cutoff) old.delete()
+        }
+        val safeBase = title.replace(Regex("""[^A-Za-z0-9._-]+"""), "_").trim('_').ifEmpty { "playlist" }.take(48)
+        val out = File(dir, "${safeBase}_${System.currentTimeMillis()}.m3u8")
+        val body = buildString {
+            append("#EXTM3U\n")
+            for (track in tracks) {
+                val canon = runCatching { track.canonicalFile }.getOrDefault(track)
+                val displayName = canon.nameWithoutExtension.ifEmpty { canon.name }.replace('\n', ' ').replace('\r', ' ')
+                append("#EXTINF:-1,").append(displayName).append('\n')
+                append(Uri.fromFile(canon).toString()).append('\n')
+            }
+        }
+        out.writeText(body, Charsets.UTF_8)
+        return out
+    }
+
+    private fun resolvePlayerPackage(context: Context, intent: Intent): String? {
+        val pm = context.packageManager
+        val resolved = pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        if (resolved != null && resolved != "android" && resolved != context.packageName) {
+            return resolved
+        }
+        val handlers = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .map { it.activityInfo.packageName }
+            .filter { it != context.packageName }
+            .distinct()
+        return when {
+            handlers.size == 1 -> handlers[0]
+            "org.videolan.vlc" in handlers -> "org.videolan.vlc"
+            else -> handlers.firstOrNull()
+        }
+    }
+
+    /** Opens a single audio file in the user's audio player and returns the resolved player package, if known. */
+    fun openAudio(context: Context, file: File): String? {
+        val uri = try {
+            uriFor(context, file)
+        } catch (e: Throwable) {
+            Toast.makeText(context, e.message ?: "Couldn't open file", Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, FileTypes.mimeType(file).takeIf { it.startsWith("audio/") } ?: "audio/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val pkg = resolvePlayerPackage(context, intent)
+        return try {
+            context.startActivity(intent)
+            pkg ?: ""
+        } catch (_: ActivityNotFoundException) {
+            open(context, file)
+            null
+        }
+    }
+
+    /** Brings the external player app (e.g. VLC) to the foreground. */
+    fun openPlayerApp(context: Context, packageName: String?): Boolean {
+        val pm = context.packageManager
+        val targetPkg = packageName?.takeIf { it.isNotBlank() } ?: run {
+            val probe = Intent(Intent.ACTION_VIEW).setType("audio/*")
+            resolvePlayerPackage(context, probe)
+        } ?: return false
+        val launch = pm.getLaunchIntentForPackage(targetPkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return false
+        return try {
+            context.startActivity(launch)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /** Sends a standard hardware/system media transport key event (play/pause, next, previous) to the active audio session. */
+    fun dispatchMediaKey(context: Context, keyCode: Int) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val now = SystemClock.uptimeMillis()
+        am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    /**
+     * Launches an external audio player (such as VLC, Poweramp, Musicolet, Foobar2000, AIMP)
+     * to play all [tracks] via the generated [playlistFile], falling back to `ACTION_SEND_MULTIPLE`
+     * if no playlist handler is installed. Returns the resolved player package (or empty string on launch, null on failure).
+     */
+    fun launchPlaylist(context: Context, playlistFile: File, tracks: List<File>, title: String): String? {
+        if (tracks.isEmpty()) return null
+        if (tracks.size == 1) {
+            return openAudio(context, tracks[0])
+        }
+        val playlistUri = try {
+            uriFor(context, playlistFile)
+        } catch (e: Throwable) {
+            Toast.makeText(context, e.message ?: "Couldn't open playlist", Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val pm = context.packageManager
+        for (mime in listOf("audio/x-mpegurl", "application/x-mpegURL")) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(playlistUri, mime)
+                clipData = ClipData.newUri(context.contentResolver, title, playlistUri)
+                putExtra("title", title)
+                putExtra("from_start", true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val handlers = pm.queryIntentActivities(viewIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                .filter { it.activityInfo.packageName != context.packageName }
+            if (handlers.isNotEmpty()) {
+                val pkg = resolvePlayerPackage(context, viewIntent)
+                try {
+                    context.startActivity(viewIntent)
+                    return pkg ?: ""
+                } catch (_: ActivityNotFoundException) {
+                    // Try next MIME type / fallback
+                }
+            }
+        }
+
+        // Fallback: send all track URIs directly via ACTION_SEND_MULTIPLE
+        val trackUris = tracks.mapNotNull { runCatching { uriFor(context, it) }.getOrNull() }
+        if (trackUris.isEmpty()) {
+            Toast.makeText(context, "No audio player found", Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "audio/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(trackUris))
+            clipData = ClipData.newUri(context.contentResolver, title, trackUris[0]).also { clip ->
+                trackUris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return try {
+            context.startActivity(Intent.createChooser(sendIntent, title))
+            ""
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No audio player found", Toast.LENGTH_SHORT).show()
+            null
+        }
     }
 
     /**

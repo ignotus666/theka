@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
@@ -142,6 +143,7 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                 val selItems = selectedItems()
                 val selImages = selItems.filter { it.category == FileCategory.IMAGE }
                 val allFav = selection.isNotEmpty() && selection.all { it.absolutePath in vm.favorites }
+                val canPlaySelection = selItems.isNotEmpty() && selItems.all { !it.isDirectory && it.category == FileCategory.AUDIO }
                 SelectionBottomBar(
                     onCopy = { vm.openDestinationPicker(selection.toList(), move = false) },
                     onCut = { vm.openDestinationPicker(selection.toList(), move = true) },
@@ -153,6 +155,9 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                     onBatchRename = if (selection.size > 1) { { dialogs.batchRenameItems = selItems } } else null,
                     onFavorite = { vm.toggleFavorites(selection.toList()) },
                     allFavorites = allFav,
+                    onPlay = if (canPlaySelection) {
+                        { vm.playAudioTargets(context, selItems.map { it.file }, titleHint = dir.name) }
+                    } else null,
                     onCollage = if (selImages.size in 2..6) { { vm.openCollage(selImages) } } else null,
                     onDetails = { dialogs.detailsItems = selItems },
                 )
@@ -305,13 +310,21 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                                 onQuery = { vm.query = it },
                                 onClose = { vm.back() },
                             )
-                            else -> BrowserTopBar(
-                                vm = vm,
-                                screen = screen,
-                                dir = dir,
-                                onNewFolder = { newFolderDialog = true },
-                                onNewDoc = { newDocDialog = true },
-                            )
+                            else -> {
+                                val audioTracks = remember(items) {
+                                    items.filter { !it.isDirectory && it.category == FileCategory.AUDIO }
+                                }
+                                BrowserTopBar(
+                                    vm = vm,
+                                    screen = screen,
+                                    dir = dir,
+                                    onPlayAll = if (audioTracks.size >= 2) {
+                                        { vm.playAudioTargets(context, audioTracks.map { it.file }, titleHint = dir.name) }
+                                    } else null,
+                                    onNewFolder = { newFolderDialog = true },
+                                    onNewDoc = { newDocDialog = true },
+                                )
+                            }
                         }
                     }
                     if (screen.galleryMode) {
@@ -353,6 +366,7 @@ private fun BrowserTopBar(
     vm: MainViewModel,
     screen: Screen.Browser,
     dir: File,
+    onPlayAll: (() -> Unit)?,
     onNewFolder: () -> Unit,
     onNewDoc: () -> Unit,
 ) {
@@ -379,6 +393,11 @@ private fun BrowserTopBar(
             }
         },
         actions = {
+            if (onPlayAll != null) {
+                IconButton(onClick = onPlayAll) {
+                    Icon(Icons.Rounded.PlayArrow, t("Play all"), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
             IconButton(onClick = vm::goHome) { Icon(Icons.Rounded.Home, "Home") }
             IconButton(onClick = { vm.searchActive = true }) { Icon(Icons.Rounded.Search, "Search") }
             IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }

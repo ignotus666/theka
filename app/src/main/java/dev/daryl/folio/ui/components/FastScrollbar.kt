@@ -221,7 +221,7 @@ private fun BoxScope.FastScrollbarImpl(
     val thumbOffsetY = (fraction * travelPx).roundToInt()
 
     val latestInfo by rememberUpdatedState(info)
-    val latestThumbHeightPx by rememberUpdatedState(thumbHeightPx)
+    val latestThumbOffsetY by rememberUpdatedState(thumbOffsetY)
     val latestTravelPx by rememberUpdatedState(travelPx)
     val latestOnDispatchDelta by rememberUpdatedState(onDispatchDelta)
     val latestOnJumpToFraction by rememberUpdatedState(onJumpToFraction)
@@ -264,58 +264,69 @@ private fun BoxScope.FastScrollbarImpl(
             }
         }
 
-        // Generous 48dp touch strip so the scrollbar is effortless to grab
+        // Non-interactive track measurement container (never blocks taps behind it!)
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(48.dp)
-                .onSizeChanged { trackHeightPx = it.height.coerceAtLeast(1) }
-                .pointerInput(info.totalCount, visible) {
-                    if (!visible && !dragging) return@pointerInput
-                    detectVerticalDragGestures(
-                        onDragStart = { start ->
-                            dragging = true
-                            val curInfo = latestInfo
-                            lockedMaxScrollPx = curInfo.maxScrollPx.coerceAtLeast(1f)
-                            val f = ((start.y - latestThumbHeightPx / 2f) / latestTravelPx).coerceIn(0f, 1f)
-                            dragFraction = f
-                            // If user grabbed far from the current thumb, jump smoothly to that spot first
-                            if (kotlin.math.abs(f - curInfo.fraction) > 0.06f) {
-                                latestOnJumpToFraction(f)
-                            }
-                        },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            val newF = (dragFraction + dragAmount / latestTravelPx).coerceIn(0f, 1f)
-                            val deltaF = newF - dragFraction
-                            dragFraction = newF
-                            if (newF <= 0.001f) {
-                                latestOnJumpToFraction(0f)
-                            } else if (newF >= 0.999f) {
-                                latestOnJumpToFraction(1f)
-                            } else if (deltaF != 0f) {
-                                latestOnDispatchDelta(deltaF * lockedMaxScrollPx)
-                            }
-                        },
-                    )
-                },
+                .width(44.dp)
+                .onSizeChanged { trackHeightPx = it.height.coerceAtLeast(1) },
         ) {
-            // Wider, tactile scrollbar handle pill
+            // Touch handling is attached ONLY to the thumb itself and ONLY while visible/dragging,
+            // so taps along the right edge of lists and grids are never swallowed.
+            var grabOffsetY by remember { mutableFloatStateOf(0f) }
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(end = 3.dp)
                     .offset { IntOffset(0, thumbOffsetY) }
-                    .size(width = thumbWidth, height = thumbHeightDp)
-                    .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 4.dp, bottomEnd = 4.dp))
-                    .background(
-                        if (dragging) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                    )
-            )
+                    .size(width = 44.dp, height = thumbHeightDp)
+                    .then(
+                        if (visible || dragging) {
+                            Modifier.pointerInput(info.totalCount) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { start ->
+                                        dragging = true
+                                        grabOffsetY = start.y
+                                        val curInfo = latestInfo
+                                        lockedMaxScrollPx = curInfo.maxScrollPx.coerceAtLeast(1f)
+                                        dragFraction = curInfo.fraction
+                                    },
+                                    onDragEnd = { dragging = false },
+                                    onDragCancel = { dragging = false },
+                                    onVerticalDrag = { change, _ ->
+                                        change.consume()
+                                        val trackY = latestThumbOffsetY + change.position.y - grabOffsetY
+                                        val newF = (trackY / latestTravelPx).coerceIn(0f, 1f)
+                                        val deltaF = newF - dragFraction
+                                        dragFraction = newF
+                                        if (newF <= 0.001f) {
+                                            latestOnJumpToFraction(0f)
+                                        } else if (newF >= 0.999f) {
+                                            latestOnJumpToFraction(1f)
+                                        } else if (deltaF != 0f) {
+                                            latestOnDispatchDelta(deltaF * lockedMaxScrollPx)
+                                        }
+                                    },
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                // Wider, tactile scrollbar handle pill
+                Box(
+                    Modifier
+                        .padding(end = 3.dp)
+                        .size(width = thumbWidth, height = thumbHeightDp)
+                        .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 4.dp, bottomEnd = 4.dp))
+                        .background(
+                            if (dragging) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        ),
+                )
+            }
         }
     }
 }

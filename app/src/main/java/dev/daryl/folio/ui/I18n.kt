@@ -250,6 +250,15 @@ object I18n {
         "Info" to "Info",
         "Edit" to "Editar",
         "Play" to "Reproducir",
+        "Play all" to "Reproducir todo",
+        "Playing" to "Reproduciendo",
+        "Paused" to "En pausa",
+        "Pause" to "Pausa",
+        "Previous" to "Anterior",
+        "Next" to "Siguiente",
+        "No audio tracks found" to "No se encontraron pistas de audio",
+        "No audio player found" to "No se encontró ningún reproductor de audio",
+        "Couldn't create playlist" to "No se pudo crear la lista de reproducción",
 
         // Dialogs & Destination sheet
         "Move to Bin" to "Mover a la Papelera",
