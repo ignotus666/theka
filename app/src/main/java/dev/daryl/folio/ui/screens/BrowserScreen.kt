@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Close
@@ -142,6 +143,7 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
             ) {
                 val selItems = selectedItems()
                 val selImages = selItems.filter { it.category == FileCategory.IMAGE }
+                val selFiles = selection.filter { it.isFile }
                 val allFav = selection.isNotEmpty() && selection.all { it.absolutePath in vm.favorites }
                 val canPlaySelection = selItems.isNotEmpty() && selItems.all { !it.isDirectory && it.category == FileCategory.AUDIO }
                 SelectionBottomBar(
@@ -158,6 +160,11 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                     onPlay = if (canPlaySelection) {
                         { vm.playAudioTargets(context, selItems.map { it.file }, titleHint = dir.name) }
                     } else null,
+                    onAddToPlaylist = if (canPlaySelection) {
+                        { vm.addToPlaylist(selItems.map { it.file }, titleHint = dir.name) }
+                    } else null,
+                    onWifiSend = if (selFiles.isNotEmpty()) { { vm.openWifiTransfer(selFiles) } } else null,
+                    onBluetoothSend = if (selFiles.isNotEmpty()) { { vm.openBluetoothTransfer(selFiles) } } else null,
                     onCollage = if (selImages.size in 2..6) { { vm.openCollage(selImages) } } else null,
                     onDetails = { dialogs.detailsItems = selItems },
                 )
@@ -194,9 +201,10 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                             val state = rememberLazyListState(vm.scrollFor(dir))
                             DisposableEffect(Unit) { onDispose { vm.saveScroll(dir, state.firstVisibleItemIndex) } }
                             Box(Modifier.fillMaxSize()) {
+                                val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
                                 LazyColumn(
                                     state = state,
-                                    contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                                    contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     items(items, key = { it.path }) { item ->
@@ -237,6 +245,7 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                                         onColumnsChange = { vm.updateFolderGridColumns(dir, it) },
                                     ),
                             ) {
+                                val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(effectiveCols),
                                     state = state,
@@ -244,7 +253,7 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                                         start = 8.dp,
                                         end = 8.dp,
                                         top = topInsetDp + 6.dp,
-                                        bottom = padding.calculateBottomPadding() + 24.dp,
+                                        bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad,
                                     ),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -321,6 +330,9 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                                     onPlayAll = if (audioTracks.size >= 2) {
                                         { vm.playAudioTargets(context, audioTracks.map { it.file }, titleHint = dir.name) }
                                     } else null,
+                                    onAddAllToPlaylist = if (audioTracks.isNotEmpty()) {
+                                        { vm.addToPlaylist(audioTracks.map { it.file }, titleHint = dir.name) }
+                                    } else null,
                                     onNewFolder = { newFolderDialog = true },
                                     onNewDoc = { newDocDialog = true },
                                 )
@@ -367,6 +379,7 @@ private fun BrowserTopBar(
     screen: Screen.Browser,
     dir: File,
     onPlayAll: (() -> Unit)?,
+    onAddAllToPlaylist: (() -> Unit)?,
     onNewFolder: () -> Unit,
     onNewDoc: () -> Unit,
 ) {
@@ -425,6 +438,13 @@ private fun BrowserTopBar(
             }
             IconButton(onClick = { moreMenu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
             DropdownMenu(moreMenu, onDismissRequest = { moreMenu = false }) {
+                if (onAddAllToPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text(t("Add to playlist")) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                        onClick = { onAddAllToPlaylist(); moreMenu = false },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(t(if (vm.viewMode == ViewMode.LIST) "Grid view" else "List view")) },
                     leadingIcon = {

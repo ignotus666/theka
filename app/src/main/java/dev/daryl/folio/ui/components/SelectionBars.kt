@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,7 +52,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.daryl.folio.ui.t
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,10 +93,14 @@ fun SelectionBottomBar(
     allFavorites: Boolean = false,
     inFavoritesView: Boolean = false,
     onPlay: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onWifiSend: (() -> Unit)? = null,
+    onBluetoothSend: (() -> Unit)? = null,
     onCollage: (() -> Unit)? = null,
     onDetails: () -> Unit,
 ) {
     var moreMenu by remember { mutableStateOf(false) }
+    val showPlayAndQueueBar = !inFavoritesView && onPlay != null && onAddToPlaylist != null
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
         Row(
             Modifier
@@ -110,6 +120,26 @@ fun SelectionBottomBar(
                 BarAction(Icons.Rounded.ContentCopy, t("Copy"), onClick = onCopy, modifier = Modifier.weight(1f))
                 BarAction(Icons.Rounded.ContentCut, t("Move"), onClick = onCut, modifier = Modifier.weight(1f))
                 BarAction(Icons.Rounded.Share, t("Share"), onClick = onShare, modifier = Modifier.weight(1f))
+            } else if (showPlayAndQueueBar) {
+                BarAction(
+                    Icons.Rounded.PlayArrow, t("Play"),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = onPlay!!,
+                    modifier = Modifier.weight(1f),
+                )
+                BarAction(
+                    Icons.AutoMirrored.Rounded.PlaylistAdd, t("Add to playlist"),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = onAddToPlaylist!!,
+                    modifier = Modifier.weight(1f),
+                )
+                BarAction(Icons.Rounded.ContentCopy, t("Copy"), onClick = onCopy, modifier = Modifier.weight(1f))
+                BarAction(
+                    Icons.Rounded.Delete, t("Delete"),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = onDelete,
+                    modifier = Modifier.weight(1f),
+                )
             } else if (onPlay != null) {
                 BarAction(
                     Icons.Rounded.PlayArrow, t("Play"),
@@ -139,11 +169,46 @@ fun SelectionBottomBar(
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 BarAction(Icons.Rounded.MoreVert, t("More"), onClick = { moreMenu = true })
                 DropdownMenu(moreMenu, onDismissRequest = { moreMenu = false }) {
+                    if (inFavoritesView && onPlay != null) {
+                        DropdownMenuItem(
+                            text = { Text(t("Play")) },
+                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                            onClick = { onPlay(); moreMenu = false },
+                        )
+                    }
+                    if (inFavoritesView && onAddToPlaylist != null) {
+                        DropdownMenuItem(
+                            text = { Text(t("Add to playlist")) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                            onClick = { onAddToPlaylist(); moreMenu = false },
+                        )
+                    }
+                    if (showPlayAndQueueBar) {
+                        DropdownMenuItem(
+                            text = { Text(t("Move")) },
+                            leadingIcon = { Icon(Icons.Rounded.ContentCut, null) },
+                            onClick = { onCut(); moreMenu = false },
+                        )
+                    }
                     if (onPlay != null && !inFavoritesView) {
                         DropdownMenuItem(
                             text = { Text(t("Share")) },
                             leadingIcon = { Icon(Icons.Rounded.Share, null) },
                             onClick = { onShare(); moreMenu = false },
+                        )
+                    }
+                    if (onWifiSend != null) {
+                        DropdownMenuItem(
+                            text = { Text(t("Send over Wi-Fi")) },
+                            leadingIcon = { Icon(Icons.Rounded.WifiTethering, null) },
+                            onClick = { onWifiSend(); moreMenu = false },
+                        )
+                    }
+                    if (onBluetoothSend != null) {
+                        DropdownMenuItem(
+                            text = { Text(t("Send over Bluetooth")) },
+                            leadingIcon = { Icon(Icons.Rounded.Bluetooth, null) },
+                            onClick = { onBluetoothSend(); moreMenu = false },
                         )
                     }
                     if (onCollage != null) {
@@ -218,6 +283,14 @@ private fun BarAction(
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            lineHeight = 12.sp,
+            color = tint,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }

@@ -223,8 +223,11 @@ fun MediaScreen(
             ) {
                 val selItems = selectedItems()
                 val selImages = selItems.filter { it.category == FileCategory.IMAGE }
+                val selFiles = selection.filter { it.isFile }
                 val allFav = selection.isNotEmpty() && selection.all { it.absolutePath in vm.favorites }
-                val canPlaySelection = !screen.recent && screen.filter == MediaFilter.AUDIO && selItems.isNotEmpty()
+                val canPlaySelection = selItems.isNotEmpty() &&
+                    ((!screen.recent && screen.filter == MediaFilter.AUDIO) ||
+                        selItems.all { !it.isDirectory && it.category == FileCategory.AUDIO })
                 SelectionBottomBar(
                     onCopy = { vm.openDestinationPicker(selection.toList(), move = false) },
                     onCut = { vm.openDestinationPicker(selection.toList(), move = true) },
@@ -240,6 +243,11 @@ fun MediaScreen(
                     onPlay = if (canPlaySelection) {
                         { vm.playAudioTargets(context, selItems.map { it.file }, titleHint = selItems.singleOrNull()?.name) }
                     } else null,
+                    onAddToPlaylist = if (canPlaySelection) {
+                        { vm.addToPlaylist(selItems.map { it.file }, titleHint = selItems.singleOrNull()?.name) }
+                    } else null,
+                    onWifiSend = if (selFiles.isNotEmpty()) { { vm.openWifiTransfer(selFiles) } } else null,
+                    onBluetoothSend = if (selFiles.isNotEmpty()) { { vm.openBluetoothTransfer(selFiles) } } else null,
                     onCollage = if (selImages.size in 2..6) { { vm.openCollage(selImages) } } else null,
                     onDetails = { dialogs.detailsItems = selItems },
                 )
@@ -325,9 +333,10 @@ fun MediaScreen(
                         LaunchedEffect(topKey, headerHeightPx > 0) {
                             if (!userScrolled) listState.scrollToItem(0, 0)
                         }
+                        val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                            contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             groups.forEach { group ->
@@ -379,6 +388,7 @@ fun MediaScreen(
                                     onColumnsChange = { vm.updateRecentSectionColumns(categoryKey, it) },
                                 ),
                         ) {
+                            val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(effectiveCols),
                                 state = gridState,
@@ -386,7 +396,7 @@ fun MediaScreen(
                                     start = 10.dp,
                                     end = 10.dp,
                                     top = topInsetDp + 4.dp,
-                                    bottom = padding.calculateBottomPadding() + 24.dp,
+                                    bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad,
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -469,13 +479,14 @@ fun MediaScreen(
                                     } else false
                                 },
                         ) {
+                            val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
                             LazyColumn(
                                 state = listState,
                                 contentPadding = PaddingValues(
                                     start = 10.dp,
                                     end = 10.dp,
                                     top = topInsetDp + 4.dp,
-                                    bottom = padding.calculateBottomPadding() + 24.dp,
+                                    bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad,
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxSize(),
@@ -728,9 +739,10 @@ private fun AudioLibraryPage(
             if (!userScrolled) listState.scrollToItem(0, 0)
         }
         val totalEntries = library.albums.size + library.looseTracks.size + if (showSectionHeaders) 2 else 0
+        val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = bottomPadding + 24.dp),
+            contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = bottomPadding + 24.dp + nowPlayingPad),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (showSectionHeaders) {
@@ -814,6 +826,7 @@ private fun AudioLibraryPage(
                     onColumnsChange = { vm.updateRecentSectionColumns(categoryKey, it) },
                 ),
         ) {
+            val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
             LazyVerticalGrid(
                 columns = GridCells.Fixed(effectiveCols),
                 state = gridState,
@@ -821,7 +834,7 @@ private fun AudioLibraryPage(
                     start = 10.dp,
                     end = 10.dp,
                     top = topInsetDp + 4.dp,
-                    bottom = bottomPadding + 24.dp,
+                    bottom = bottomPadding + 24.dp + nowPlayingPad,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

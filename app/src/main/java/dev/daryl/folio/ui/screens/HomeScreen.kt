@@ -151,8 +151,9 @@ fun HomeScreen(
                         )
                     }
                 } else if (vm.galleryViewMode == ViewMode.LIST) {
+                    val nowPlayingPad = if (vm.nowPlaying != null) 96.dp else 0.dp
                     LazyColumn(
-                        contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                        contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(vm.mediaFolders, key = { it.folder.absolutePath }) { folder ->
@@ -179,6 +180,7 @@ fun HomeScreen(
                                 onColumnsChange = vm::updateGalleryColumns,
                             ),
                     ) {
+                        val nowPlayingPad = if (vm.nowPlaying != null) 96.dp else 0.dp
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(effectiveCols),
                             state = gridState,
@@ -186,7 +188,7 @@ fun HomeScreen(
                                 start = 10.dp,
                                 end = 10.dp,
                                 top = topInsetDp + 4.dp,
-                                bottom = padding.calculateBottomPadding() + 24.dp,
+                                bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),

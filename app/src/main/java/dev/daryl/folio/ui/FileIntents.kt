@@ -113,6 +113,64 @@ object FileIntents {
     }
 
     /**
+     * Hands [files] directly to Android's system Bluetooth Share (OBEX OPP) handler so they can
+     * be sent to any PC, Mac, Linux machine, or phone without requiring Theka on the receiving end.
+     */
+    fun sendViaBluetooth(context: Context, files: List<File>): Boolean {
+        val shareable = files.filter { it.isFile }
+        if (shareable.isEmpty()) {
+            Toast.makeText(context, I18n.tr(context, "Folders can't be shared — compress them first"), Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val uris = shareable.mapNotNull { runCatching { uriFor(context, it) }.getOrNull() }
+        if (uris.isEmpty()) return false
+        val mimes = shareable.map { FileTypes.mimeType(it) }.distinct()
+        val mime = if (mimes.size == 1) mimes[0] else "*/*"
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        }.apply {
+            type = mime
+            clipData = ClipData.newUri(context.contentResolver, "bluetooth_files", uris[0]).also { clip ->
+                uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        val pm = context.packageManager
+        val handlers = (pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY) +
+            pm.queryIntentActivities(Intent(intent).setType("*/*"), PackageManager.MATCH_DEFAULT_ONLY))
+            .distinctBy { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+        val btHandler = handlers.firstOrNull { info ->
+            val pkg = info.activityInfo.packageName.lowercase(java.util.Locale.ROOT)
+            val cls = info.activityInfo.name.lowercase(java.util.Locale.ROOT)
+            pkg == "com.android.bluetooth" ||
+                pkg == "com.google.android.bluetooth" ||
+                pkg.contains("bluetooth") ||
+                cls.contains("bluetooth") ||
+                cls.contains("btopp")
+        }
+
+        return try {
+            if (btHandler != null) {
+                intent.setClassName(btHandler.activityInfo.packageName, btHandler.activityInfo.name)
+                context.startActivity(intent)
+            } else {
+                val chooser = Intent.createChooser(intent, I18n.tr(context, "Send over Bluetooth")).apply {
+                    if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            }
+            true
+        } catch (_: Throwable) {
+            Toast.makeText(context, I18n.tr(context, "Bluetooth sharing isn't available on this device"), Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
+
+    /**
      * Writes a temporary UTF-8 `.m3u8` playlist referencing [tracks] using RFC-3986 encoded
      * `file:///` URIs so VLC and other external audio players resolve every track reliably even
      * when the playlist itself is handed over via a `content://` FileProvider URI.
@@ -167,12 +225,13 @@ object FileIntents {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, FileTypes.mimeType(file).takeIf { it.startsWith("audio/") } ?: "audio/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         val pkg = resolvePlayerPackage(context, intent)
         return try {
             context.startActivity(intent)
             pkg ?: ""
-        } catch (_: ActivityNotFoundException) {
-            open(context, file)
+        } catch (_: Throwable) {
+            if (context is android.app.Activity) open(context, file)
             null
         }
     }
@@ -225,6 +284,7 @@ object FileIntents {
                 putExtra("title", title)
                 putExtra("from_start", true)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             val handlers = pm.queryIntentActivities(viewIntent, PackageManager.MATCH_DEFAULT_ONLY)
                 .filter { it.activityInfo.packageName != context.packageName }
@@ -233,7 +293,7 @@ object FileIntents {
                 try {
                     context.startActivity(viewIntent)
                     return pkg ?: ""
-                } catch (_: ActivityNotFoundException) {
+                } catch (_: Throwable) {
                     // Try next MIME type / fallback
                 }
             }
@@ -252,11 +312,15 @@ object FileIntents {
                 trackUris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
             }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return try {
-            context.startActivity(Intent.createChooser(sendIntent, title))
+            val chooser = Intent.createChooser(sendIntent, title).apply {
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
             ""
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: Throwable) {
             Toast.makeText(context, "No audio player found", Toast.LENGTH_SHORT).show()
             null
         }

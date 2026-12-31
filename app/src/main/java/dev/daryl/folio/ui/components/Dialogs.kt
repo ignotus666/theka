@@ -22,8 +22,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -98,6 +100,7 @@ import java.security.MessageDigest
 
 enum class FileAction(val label: String, val icon: ImageVector) {
     PLAY_ALL("Play all", Icons.Rounded.PlayArrow),
+    ADD_TO_PLAYLIST("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd),
     INSTALL("Install", Icons.Rounded.Android),
     PEEK_ARCHIVE("Browse contents", Icons.Rounded.FolderOpen),
     OPEN_WITH("Open with…", Icons.AutoMirrored.Rounded.OpenInNew),
@@ -109,6 +112,7 @@ enum class FileAction(val label: String, val icon: ImageVector) {
     FAVORITE("Add to Favourites", Icons.Rounded.FavoriteBorder),
     SHARE("Share", Icons.Rounded.Share),
     WIFI_SEND("Send over Wi-Fi", Icons.Rounded.WifiTethering),
+    BLUETOOTH_SEND("Send over Bluetooth", Icons.Rounded.Bluetooth),
     PRINT("Print", Icons.Rounded.Print),
     COPY("Copy", Icons.Rounded.ContentCopy),
     MOVE("Move", Icons.AutoMirrored.Rounded.DriveFileMove),
@@ -145,7 +149,13 @@ fun FileActionsSheet(
         }
     }
     val actions = buildList {
-        if (item.isDirectory && folderHasAudio) add(FileAction.PLAY_ALL)
+        if (item.isDirectory && folderHasAudio) {
+            add(FileAction.PLAY_ALL)
+            add(FileAction.ADD_TO_PLAYLIST)
+        }
+        if (!item.isDirectory && item.category == FileCategory.AUDIO) {
+            add(FileAction.ADD_TO_PLAYLIST)
+        }
         if (isApk) add(FileAction.INSTALL)
         if (isArchive) {
             add(FileAction.PEEK_ARCHIVE)
@@ -162,6 +172,7 @@ fun FileActionsSheet(
         if (showInFolder) add(FileAction.SHOW_IN_FOLDER)
         if (!item.isDirectory) add(FileAction.SHARE)
         add(FileAction.WIFI_SEND)
+        if (!item.isDirectory) add(FileAction.BLUETOOTH_SEND)
         if (dev.daryl.folio.ui.FilePrinter.isPrintable(item.file)) add(FileAction.PRINT)
         add(FileAction.COPY); add(FileAction.MOVE); add(FileAction.RENAME)
         add(FileAction.MOVE_TO_VAULT)

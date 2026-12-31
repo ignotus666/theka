@@ -123,7 +123,10 @@ fun SearchScreen(vm: MainViewModel, dialogs: FileDialogState, snackbar: Snackbar
                     "No files matching \"${query.trim()}\"",
                     "No results",
                 )
-                else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(bottom = if (vm.nowPlaying != null) 120.dp else 24.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                     items(results, key = { it.path }) { item ->
                         FileRow(
                             item = item,

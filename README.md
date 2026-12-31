@@ -32,8 +32,8 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 
 ### Audio Library & Album Playback
 - **Album Cover Grouping**: In the **Audio** section, folders with cover artwork (external cover images such as `cover.jpg` / `folder.jpg` or embedded track artwork) are grouped into **Albums** showing cover art and track counts, while loose audio files remain listed individually under **Tracks**.
-- **1-Tap Album & Multi-Album Playback**: Play an entire album—or multiple selected albums or tracks—directly in your preferred external player (such as **VLC**, Poweramp, Musicolet, or Foobar2000) via an auto-generated UTF-8 `.m3u8` playlist (with multi-file fallback). Start playback from the **Play (`▶`)** button on any album tile or row, the multi-select bar, a folder's `⋮` menu (**Play all**), or the top bar when browsing an audio folder. Playlists follow each folder's saved sort order and include multi-disc subfolders (e.g. `Disc 1`, `Disc 2`).
-- **Floating Now Playing Bar**: While audio launched from Theka is playing, a compact bar appears at the bottom of browsing screens showing cover artwork, the **current track title**, **album name & track position**, and animated equaliser bars. Use the inline **Previous / Play–Pause / Next** controls, dismiss the bar, or tap it to jump straight into your media player—requiring no extra permissions.
+- **1-Tap Album Playback & Add to Playlist**: Play an entire album—or multiple selected albums or tracks—directly in your preferred external player (such as **VLC**, Poweramp, Musicolet, or Foobar2000) via an auto-generated UTF-8 `.m3u8` playlist (with multi-file fallback). Use **Add to playlist** from the selection bar, any audio file or album's `⋮` menu, or an audio folder's top menu to build a queue before playing or append albums and tracks to the end of the active playlist without interrupting the current song. Playlists follow each folder's saved sort order and include multi-disc subfolders (e.g. `Disc 1`, `Disc 2`).
+- **Floating Now Playing Bar**: While audio is playing or queued in Theka, a movable, draggable bar appears on browsing screens showing cover artwork, the **current track title**, **album name**, animated equaliser bars, and a **live track progress bar** with elapsed/total time. Drag the bar anywhere on screen so it never blocks files, use the inline **Previous / Play–Pause / Next** controls, tap the **Playlist (`≡`)** badge to inspect, jump to, or remove queued tracks, or tap the bar to jump straight into your media player—requiring no extra permissions.
 
 ### File Manager
 - **Side-Drawer File Tree**: Swipe from the left edge to browse Internal Storage, SD cards, and USB OTG volumes, plus pinned folders.
@@ -61,9 +61,10 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 - Private, AES-GCM encrypted storage hidden from other apps and MediaStore, unlocked via **PIN**, **swipe pattern**, or **fingerprint / biometrics**.
 - Export and restore portable AES-256 encrypted `.zip` backups (openable with 7-Zip, WinRAR, or Theka).
 
-### Local LAN File Transfer
+### Local LAN & Bluetooth File Transfer
 - **Wi-Fi Transfer** (`http://theka.local:8080`): Share files from Android's **Share** sheet or the side drawer to any browser on your LAN. Features 4-stream parallel downloads, drag-and-drop PC → Phone uploads with **Accept / Decline** approval, live browser progress & auto-updating file list, QR code, optional 4-digit PIN, and persistent upload folder.
 - **Built-in FTP Server** (`ftp://theka.local:2121`): Mount your phone directly in Linux (Nemo, Nautilus, Dolphin, Thunar), Windows Explorer, or FileZilla for direct-to-disk transfers (`PASV`/`EPSV`, `UTF-8`, `MLSD`/`LIST`), with selectable root folder, optional login, and read-only mode.
+- **Bluetooth Transfer**: Accessible alongside Wi-Fi and FTP in the side drawer (and via **Send over Bluetooth** in file menus and multi-select). Send files to any PC, Mac, Linux machine, or phone via standard Bluetooth, make your phone discoverable to receive files (with live incoming-file monitoring), or transfer any file type—including `.apk` files—directly between two Theka phones over Bluetooth with **Accept / Decline** prompts, live progress, and a selectable receive folder.
 
 ### Customisation & Languages
 - Light, Dark, and System themes, accent & font colour presets, optional auto-hiding bottom navigation bar, and full **English (UK)** & **Spanish (Spain)** translations.
@@ -110,6 +111,7 @@ The release build automatically copies the signed APK to `dist/Theka-2.0.apk`.
 | `REQUEST_INSTALL_PACKAGES` | Install `.apk` files directly from Theka |
 | `USE_BIOMETRIC` | Optional fingerprint/biometric unlock for Safe Vault |
 | `INTERNET`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `WAKE_LOCK` | Local-only Wi-Fi Transfer HTTP server, FTP server, and `theka.local` mDNS responder (only active while those screens are open) |
+| `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE` *(or legacy `BLUETOOTH` / `BLUETOOTH_ADMIN` on Android 8–11)* | Optional Bluetooth file transfer (listing paired devices, discoverability, and direct Theka-to-Theka transfers while the Bluetooth Transfer screen is open) |
 
 ---
 

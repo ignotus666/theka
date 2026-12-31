@@ -27,9 +27,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -38,6 +36,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHostState
@@ -50,12 +50,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -72,6 +76,7 @@ import dev.daryl.folio.ui.components.NowPlayingBar
 import dev.daryl.folio.ui.components.ProgressDialog
 import dev.daryl.folio.ui.components.rememberFileDialogState
 import dev.daryl.folio.ui.screens.ArchiveBrowserScreen
+import dev.daryl.folio.ui.screens.BluetoothTransferScreen
 import dev.daryl.folio.ui.screens.BrowserScreen
 import dev.daryl.folio.ui.screens.CollageScreen
 import dev.daryl.folio.ui.screens.DocumentViewerScreen
@@ -251,6 +256,7 @@ private fun App(vm: MainViewModel) {
     val operation by vm.operation.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    var nowPlayingBounds by remember { mutableStateOf<Rect?>(null) }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
@@ -300,6 +306,10 @@ private fun App(vm: MainViewModel) {
                     scope.launch { drawerState.close() }
                     vm.openFtpServer()
                 },
+                onOpenBluetoothTransfer = {
+                    scope.launch { drawerState.close() }
+                    vm.openBluetoothTransfer()
+                },
                 onOpenTrash = {
                     scope.launch { drawerState.close() }
                     vm.openTrash()
@@ -328,6 +338,8 @@ private fun App(vm: MainViewModel) {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         val startX = down.position.x
                         val startY = down.position.y
+                        // Don't hijack drags that begin on the movable Now Playing bar
+                        if (nowPlayingBounds?.contains(down.position) == true) return@awaitEachGesture
                         // Ignore horizontal drags inside the scrollable top pills strip
                         if (startY < topBarSkipPx && startX > edgeWidthPx) return@awaitEachGesture
                         var totalDx = 0f
@@ -450,6 +462,7 @@ private fun App(vm: MainViewModel) {
                     is Screen.DocumentViewer -> DocumentViewerScreen(vm, screen, snackbar)
                     is Screen.WifiTransfer -> WifiTransferScreen(vm, screen)
                     is Screen.FtpServer -> FtpServerScreen(vm, screen)
+                    is Screen.BluetoothTransfer -> BluetoothTransferScreen(vm, screen)
                     is Screen.PickDestination -> PickDestinationScreen(vm, screen, snackbar)
                 }
             }
@@ -458,24 +471,68 @@ private fun App(vm: MainViewModel) {
             val showNowPlaying = playingState != null &&
                 vm.selection.isEmpty() &&
                 (vm.screen is Screen.Gallery || vm.screen is Screen.Media || vm.screen is Screen.Browser || vm.screen is Screen.GlobalSearch)
-            AnimatedVisibility(
-                visible = showNowPlaying,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+            LaunchedEffect(showNowPlaying) {
+                if (!showNowPlaying) nowPlayingBounds = null
+            }
+            val dragRange = remember { IntArray(2) }
+            Layout(
+                content = {
+                    AnimatedVisibility(
+                        visible = showNowPlaying,
+                        enter = fadeIn() + scaleIn(initialScale = 0.94f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.94f),
+                        modifier = Modifier
+                            .widthIn(max = 520.dp)
+                            .onGloballyPositioned { coords ->
+                                nowPlayingBounds = if (showNowPlaying) coords.boundsInRoot() else null
+                            },
+                    ) {
+                        playingState?.let { state ->
+                            NowPlayingBar(
+                                state = state,
+                                onOpenPlayer = { vm.openMediaPlayer(ctx) },
+                                onPlayPause = { vm.toggleMediaPlayPause(ctx) },
+                                onPrevious = { vm.mediaSkipPrevious(ctx) },
+                                onNext = { vm.mediaSkipNext(ctx) },
+                                onPlayTrackIndex = { idx -> vm.playFromPlaylistIndex(ctx, idx) },
+                                onRemoveTrack = vm::removeFromPlaylist,
+                                onDismiss = vm::dismissNowPlaying,
+                                onDragBy = { dx, dy ->
+                                    val rX = dragRange[0]
+                                    val rY = dragRange[1]
+                                    val nextX = if (rX > 0) {
+                                        (vm.nowPlayingXFraction * rX + dx) / rX.toFloat()
+                                    } else vm.nowPlayingXFraction
+                                    val nextY = if (rY > 0) {
+                                        (vm.nowPlayingYFraction * rY + dy) / rY.toFloat()
+                                    } else vm.nowPlayingYFraction
+                                    vm.updateNowPlayingPosition(nextX, nextY)
+                                },
+                                onDragEnd = vm::saveNowPlayingPosition,
+                            )
+                        }
+                    }
+                },
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .fillMaxSize()
+                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                playingState?.let { state ->
-                    NowPlayingBar(
-                        state = state,
-                        onOpenPlayer = { vm.openMediaPlayer(ctx) },
-                        onPlayPause = { vm.toggleMediaPlayPause(ctx) },
-                        onPrevious = { vm.mediaSkipPrevious(ctx) },
-                        onNext = { vm.mediaSkipNext(ctx) },
-                        onDismiss = vm::dismissNowPlaying,
-                    )
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val placeables = measurables.map { it.measure(loose) }
+                val maxW = constraints.maxWidth
+                val maxH = constraints.maxHeight
+                layout(maxW, maxH) {
+                    placeables.forEach { p ->
+                        val rX = (maxW - p.width).coerceAtLeast(0)
+                        val rY = (maxH - p.height).coerceAtLeast(0)
+                        dragRange[0] = rX
+                        dragRange[1] = rY
+                        val x = (vm.nowPlayingXFraction * rX).roundToInt().coerceIn(0, rX)
+                        val y = (vm.nowPlayingYFraction * rY).roundToInt().coerceIn(0, rY)
+                        p.placeRelative(x, y)
+                    }
                 }
             }
         }

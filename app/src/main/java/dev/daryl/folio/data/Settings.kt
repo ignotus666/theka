@@ -212,4 +212,16 @@ class Settings(context: Context) {
     var ftpRootDir: String?
         get() = prefs.getString("ftp_root_dir", null)?.takeIf { it.isNotBlank() }
         set(v) = prefs.edit().putString("ftp_root_dir", v).apply()
+
+    var bluetoothReceiveDir: String?
+        get() = prefs.getString("bluetooth_receive_dir", null)?.takeIf { it.isNotBlank() }
+        set(v) = prefs.edit().putString("bluetooth_receive_dir", v).apply()
+
+    var nowPlayingXFraction: Float
+        get() = prefs.getFloat("now_playing_x_frac", 0.5f).coerceIn(0f, 1f)
+        set(v) = prefs.edit().putFloat("now_playing_x_frac", v.coerceIn(0f, 1f)).apply()
+
+    var nowPlayingYFraction: Float
+        get() = prefs.getFloat("now_playing_y_frac", 1f).coerceIn(0f, 1f)
+        set(v) = prefs.edit().putFloat("now_playing_y_frac", v.coerceIn(0f, 1f)).apply()
 }

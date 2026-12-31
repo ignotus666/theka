@@ -99,6 +99,11 @@ sealed interface Screen {
         val sessionId: Long = System.nanoTime(),
     ) : Screen
     data class FtpServer(val rootDir: File) : Screen
+    data class BluetoothTransfer(
+        val files: List<File>,
+        val receiveDir: File,
+        val sessionId: Long = System.nanoTime(),
+    ) : Screen
     data class PickDestination(val files: List<File>, val move: Boolean) : Screen
 }
 
@@ -107,19 +112,29 @@ data class PasswordPrompt(val archive: File, val toFolder: Boolean, val wrongPas
 data class QueuedTrack(
     val file: File,
     val title: String,
+    val album: String = "",
+    val artist: String? = null,
     val durationMs: Long = 0L,
+    val coverThumb: LocalThumb? = null,
 )
 data class NowPlayingState(
     val title: String,
     val trackCount: Int,
     val currentTrackTitle: String? = null,
     val currentArtist: String? = null,
+    val currentAlbum: String? = null,
     val currentTrackIndex: Int = 0,
     val tracks: List<QueuedTrack> = emptyList(),
+    val launchedBatchStart: Int = 0,
+    val launchedBatchEnd: Int = 0,
+    val hasLaunchedPlayer: Boolean = false,
     val liveMetadataReceived: Boolean = false,
     val coverThumb: LocalThumb? = null,
     val playerPackage: String? = null,
     val isPlaying: Boolean = true,
+    val trackDurationMs: Long = 0L,
+    val trackPositionMs: Long = 0L,
+    val positionAnchorElapsedMs: Long = 0L,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -282,11 +297,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var nowPlaying by mutableStateOf<NowPlayingState?>(null)
         private set
+    var nowPlayingXFraction by mutableStateOf(settings.nowPlayingXFraction)
+        private set
+    var nowPlayingYFraction by mutableStateOf(settings.nowPlayingYFraction)
+        private set
+
+    fun updateNowPlayingPosition(xFraction: Float, yFraction: Float) {
+        nowPlayingXFraction = xFraction.coerceIn(0f, 1f)
+        nowPlayingYFraction = yFraction.coerceIn(0f, 1f)
+    }
+
+    fun saveNowPlayingPosition() {
+        settings.nowPlayingXFraction = nowPlayingXFraction
+        settings.nowPlayingYFraction = nowPlayingYFraction
+    }
 
     private val audioManager = app.getSystemService(Application.AUDIO_SERVICE) as? AudioManager
     private var playbackLaunchMs = 0L
     private var playbackSyncJob: Job? = null
     private var trackAdvanceJob: Job? = null
+    private var activityInForeground = true
+    private var pendingContinuationIndex: Int? = null
+
+    private fun computedTrackPositionMs(state: NowPlayingState, nowUptimeMs: Long = SystemClock.uptimeMillis()): Long {
+        val raw = if (state.isPlaying && state.positionAnchorElapsedMs > 0L) {
+            state.trackPositionMs + (nowUptimeMs - state.positionAnchorElapsedMs).coerceAtLeast(0L)
+        } else {
+            state.trackPositionMs
+        }
+        return if (state.trackDurationMs > 0L) raw.coerceIn(0L, state.trackDurationMs) else raw.coerceAtLeast(0L)
+    }
+
+    private fun readLongExtraCompat(intent: Intent, key: String): Long? {
+        if (!intent.hasExtra(key)) return null
+        val asLong = intent.getLongExtra(key, Long.MIN_VALUE)
+        if (asLong != Long.MIN_VALUE) return asLong
+        val asInt = intent.getIntExtra(key, Int.MIN_VALUE)
+        if (asInt != Int.MIN_VALUE) return asInt.toLong()
+        return null
+    }
+
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
             schedulePlaybackSync(delayMs = 300L)
@@ -296,11 +346,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             val cur = nowPlaying ?: return
+            if (!cur.hasLaunchedPlayer) return
+            val now = SystemClock.uptimeMillis()
+
             if (action == "com.android.music.playbackcomplete") {
                 trackAdvanceJob?.cancel()
-                nowPlaying = cur.copy(isPlaying = false)
+                if (cur.launchedBatchEnd < cur.tracks.size) {
+                    launchQueuedBatchFrom(context, cur.launchedBatchEnd)
+                } else {
+                    nowPlaying = cur.copy(
+                        isPlaying = false,
+                        trackPositionMs = if (cur.trackDurationMs > 0L) cur.trackDurationMs else computedTrackPositionMs(cur, now),
+                        positionAnchorElapsedMs = now,
+                    )
+                }
                 return
             }
+
             val rawTrack = intent.getStringExtra("track")?.trim()?.takeIf { it.isNotEmpty() }
             val validTrack = rawTrack?.takeUnless {
                 it.endsWith(".m3u8", ignoreCase = true) || it.endsWith(".m3u", ignoreCase = true)
@@ -308,30 +370,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val rawArtist = intent.getStringExtra("artist")?.trim()?.takeIf {
                 it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true)
             }
+            val rawAlbum = intent.getStringExtra("album")?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true)
+            }
             val rawPkg = intent.getStringExtra("package")?.trim()?.takeIf { it.isNotEmpty() }
+            val broadcastDur = (readLongExtraCompat(intent, "duration") ?: readLongExtraCompat(intent, "length"))
+                ?.takeIf { it > 0L }
+            val broadcastPos = readLongExtraCompat(intent, "position")?.takeIf { it >= 0L }
             val hasPlaying = intent.hasExtra("playing")
             val playing = if (hasPlaying) intent.getBooleanExtra("playing", cur.isPlaying) else cur.isPlaying
 
+            fun matchTrackIndex(range: IntRange, queryLower: String): Int? {
+                for (i in range) {
+                    val t = cur.tracks.getOrNull(i) ?: continue
+                    if (t.title.lowercase(java.util.Locale.ROOT) == queryLower ||
+                        t.file.nameWithoutExtension.lowercase(java.util.Locale.ROOT) == queryLower ||
+                        t.file.name.lowercase(java.util.Locale.ROOT) == queryLower ||
+                        t.file.nameWithoutExtension.lowercase(java.util.Locale.ROOT).contains(queryLower)
+                    ) {
+                        return i
+                    }
+                }
+                return null
+            }
+
             val matchedIdx = if (validTrack != null && cur.tracks.isNotEmpty()) {
                 val lower = validTrack.lowercase(java.util.Locale.ROOT)
-                cur.tracks.indexOfFirst { t ->
-                    t.title.lowercase(java.util.Locale.ROOT) == lower ||
-                        t.file.nameWithoutExtension.lowercase(java.util.Locale.ROOT) == lower ||
-                        t.file.name.lowercase(java.util.Locale.ROOT) == lower ||
-                        t.file.nameWithoutExtension.lowercase(java.util.Locale.ROOT).contains(lower)
-                }.takeIf { it >= 0 }
+                val batchRange = cur.launchedBatchStart.coerceIn(0, cur.tracks.lastIndex)..
+                    (cur.launchedBatchEnd - 1).coerceIn(0, cur.tracks.lastIndex)
+                matchTrackIndex(batchRange, lower) ?: matchTrackIndex(cur.tracks.indices, lower)
             } else null
+
+            val resolvedIdx = matchedIdx ?: cur.currentTrackIndex
+            val trackChanged = (matchedIdx != null && matchedIdx != cur.currentTrackIndex) ||
+                (validTrack != null && !validTrack.equals(cur.currentTrackTitle, ignoreCase = true))
+            val matchedTrack = cur.tracks.getOrNull(resolvedIdx)
+            val resolvedDur = broadcastDur
+                ?: matchedTrack?.durationMs?.takeIf { it > 0L }
+                ?: if (trackChanged) 0L else cur.trackDurationMs
+            val resolvedPos = when {
+                broadcastPos != null -> broadcastPos
+                trackChanged -> 0L
+                else -> computedTrackPositionMs(cur, now)
+            }
 
             val gotLiveTrack = validTrack != null
             if (gotLiveTrack) trackAdvanceJob?.cancel()
             nowPlaying = cur.copy(
-                currentTrackTitle = validTrack ?: cur.currentTrackTitle,
-                currentArtist = rawArtist ?: cur.currentArtist,
-                currentTrackIndex = matchedIdx ?: cur.currentTrackIndex,
+                currentTrackTitle = validTrack ?: matchedTrack?.title ?: cur.currentTrackTitle,
+                currentArtist = rawArtist ?: matchedTrack?.artist ?: cur.currentArtist,
+                currentAlbum = matchedTrack?.album?.takeIf { it.isNotEmpty() } ?: rawAlbum ?: cur.currentAlbum,
+                currentTrackIndex = resolvedIdx,
+                coverThumb = matchedTrack?.coverThumb ?: cur.coverThumb,
                 liveMetadataReceived = cur.liveMetadataReceived || gotLiveTrack,
                 playerPackage = rawPkg ?: cur.playerPackage,
                 isPlaying = playing,
+                trackDurationMs = resolvedDur,
+                trackPositionMs = if (resolvedDur > 0L) resolvedPos.coerceIn(0L, resolvedDur) else resolvedPos.coerceAtLeast(0L),
+                positionAnchorElapsedMs = now,
             )
+            if (playing && !cur.liveMetadataReceived && !gotLiveTrack) {
+                scheduleFallbackAdvance()
+            }
         }
     }
 
@@ -362,11 +462,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playbackSyncJob = viewModelScope.launch {
             if (delayMs > 0L) delay(delayMs)
             val cur = nowPlaying ?: return@launch
+            if (!cur.hasLaunchedPlayer) return@launch
             val active = audioManager?.isMusicActive == true
-            val withinGrace = SystemClock.uptimeMillis() - playbackLaunchMs < 1_800L
+            val now = SystemClock.uptimeMillis()
+            val withinGrace = now - playbackLaunchMs < 1_800L
             if (!active && withinGrace) return@launch
             if (cur.isPlaying != active) {
-                nowPlaying = cur.copy(isPlaying = active)
+                val pos = computedTrackPositionMs(cur, now)
+                // If playback stopped right at the end of the launched batch and more tracks are queued, continue automatically
+                val nearBatchEnd = !active &&
+                    cur.launchedBatchEnd < cur.tracks.size &&
+                    cur.currentTrackIndex >= cur.launchedBatchEnd - 1 &&
+                    cur.trackDurationMs > 0L &&
+                    (cur.trackDurationMs - pos) <= 4_000L
+                if (nearBatchEnd) {
+                    launchQueuedBatchFrom(context, cur.launchedBatchEnd)
+                    return@launch
+                }
+                nowPlaying = cur.copy(
+                    isPlaying = active,
+                    trackPositionMs = pos,
+                    positionAnchorElapsedMs = now,
+                )
                 if (!active) trackAdvanceJob?.cancel() else scheduleFallbackAdvance()
             }
         }
@@ -375,21 +492,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun scheduleFallbackAdvance() {
         trackAdvanceJob?.cancel()
         val cur = nowPlaying ?: return
-        if (cur.liveMetadataReceived || !cur.isPlaying || cur.tracks.size <= 1) return
+        if (!cur.hasLaunchedPlayer || cur.liveMetadataReceived || !cur.isPlaying) return
         val track = cur.tracks.getOrNull(cur.currentTrackIndex) ?: return
-        if (track.durationMs <= 1_000L || cur.currentTrackIndex >= cur.tracks.lastIndex) return
+        val dur = cur.trackDurationMs.takeIf { it > 0L } ?: track.durationMs
+        if (dur <= 1_000L) return
+        val now = SystemClock.uptimeMillis()
+        val elapsed = computedTrackPositionMs(cur, now)
+        val remaining = (dur - elapsed).coerceAtLeast(1_000L)
+        val hasMoreInBatch = cur.currentTrackIndex + 1 < cur.launchedBatchEnd
+        val hasQueuedBatch = cur.launchedBatchEnd < cur.tracks.size
+        if (!hasMoreInBatch && !hasQueuedBatch) return
+
         trackAdvanceJob = viewModelScope.launch {
-            delay(track.durationMs)
+            delay(remaining)
             val latest = nowPlaying ?: return@launch
-            if (latest.liveMetadataReceived || !latest.isPlaying) return@launch
-            val nextIdx = (latest.currentTrackIndex + 1).coerceAtMost(latest.tracks.lastIndex)
-            if (nextIdx != latest.currentTrackIndex) {
+            if (!latest.hasLaunchedPlayer || latest.liveMetadataReceived || !latest.isPlaying) return@launch
+            val nextIdx = latest.currentTrackIndex + 1
+            if (nextIdx < latest.launchedBatchEnd) {
                 val nextTrack = latest.tracks[nextIdx]
+                val ts = SystemClock.uptimeMillis()
                 nowPlaying = latest.copy(
                     currentTrackIndex = nextIdx,
                     currentTrackTitle = nextTrack.title,
+                    currentArtist = nextTrack.artist ?: latest.currentArtist,
+                    currentAlbum = nextTrack.album.ifEmpty { latest.currentAlbum },
+                    coverThumb = nextTrack.coverThumb ?: latest.coverThumb,
+                    trackDurationMs = nextTrack.durationMs,
+                    trackPositionMs = 0L,
+                    positionAnchorElapsedMs = ts,
                 )
                 scheduleFallbackAdvance()
+            } else if (latest.launchedBatchEnd < latest.tracks.size) {
+                launchQueuedBatchFrom(context, latest.launchedBatchEnd)
             }
         }
     }
@@ -549,6 +683,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFtpRootDir(dir: File) {
         settings.ftpRootDir = dir.absolutePath
+    }
+
+    fun openBluetoothTransfer(files: List<File> = emptyList(), receiveDir: File? = null) {
+        selection = emptySet()
+        val saved = settings.bluetoothReceiveDir?.let { File(it) }?.takeIf { it.isDirectory && it.canWrite() }
+        val defaultBt = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Bluetooth")
+        val dest = saved
+            ?: receiveDir
+            ?: (if (defaultBt.isDirectory && defaultBt.canWrite()) defaultBt else null)
+            ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val cur = screen
+        if (cur is Screen.BluetoothTransfer && files.isNotEmpty()) {
+            val merged = (cur.files + files).distinctBy { it.absolutePath }
+            stack[stack.lastIndex] = cur.copy(files = merged, receiveDir = dest)
+        } else {
+            stack.removeAll { it is Screen.BluetoothTransfer }
+            stack += Screen.BluetoothTransfer(files, dest)
+        }
+    }
+
+    fun syncBluetoothFiles(files: List<File>) {
+        val cur = screen as? Screen.BluetoothTransfer ?: return
+        stack[stack.lastIndex] = cur.copy(files = files)
+    }
+
+    fun stopBluetoothTransfer() {
+        val hadBt = stack.any { it is Screen.BluetoothTransfer }
+        if (!hadBt) {
+            back()
+            return
+        }
+        stack.removeAll { it is Screen.BluetoothTransfer }
+        if (stack.isEmpty()) {
+            stack += rootScreenFor(homeTab)
+        }
+        selection = emptySet()
+        searchActive = false
+        query = ""
+        reloadCurrent()
+    }
+
+    fun setBluetoothReceiveDir(dir: File) {
+        settings.bluetoothReceiveDir = dir.absolutePath
     }
 
     fun openArchiveBrowser(archive: File) {
@@ -960,17 +1137,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onActivityStopped() {
+        activityInForeground = false
         if (screen is Screen.Vault) {
             lockVault(keepSessionForExternal = externalVaultOpen)
         }
     }
 
     fun onActivityResumed() {
+        activityInForeground = true
         if (externalVaultOpen) {
             externalVaultOpen = false
             viewModelScope.launch(Dispatchers.IO) { vault.clearTempSession() }
         }
-        schedulePlaybackSync(delayMs = 200L)
+        val pendingIdx = pendingContinuationIndex
+        if (pendingIdx != null) {
+            pendingContinuationIndex = null
+            launchQueuedBatchFrom(context, pendingIdx)
+        } else {
+            schedulePlaybackSync(delayMs = 200L)
+        }
     }
 
     private fun refreshVaultEntries() {
@@ -1142,6 +1327,198 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         HomeTab.RECENT -> Screen.Media(MediaFilter.MEDIA, recent = true)
     }
 
+    private suspend fun collectAudioTracks(targets: List<File>): List<QueuedTrack> = withContext(Dispatchers.IO) {
+        val seen = HashSet<String>()
+        val out = ArrayList<QueuedTrack>()
+        val coverCache = HashMap<String, LocalThumb?>()
+        val albumMap = audioLibrary?.albums?.associateBy { it.folder.absolutePath }.orEmpty()
+
+        fun coverFor(file: File, albumDir: File?): LocalThumb? {
+            val dir = albumDir ?: file.parentFile
+            val key = dir?.absolutePath ?: file.absolutePath
+            if (coverCache.containsKey(key)) return coverCache[key]
+            val matchedAlbum = dir?.let { albumMap[it.absolutePath] }
+            val thumb = when {
+                matchedAlbum?.coverImage != null ->
+                    LocalThumb(matchedAlbum.coverImage, isVideo = false, isAudioArt = false)
+                matchedAlbum?.embeddedArtTrack != null ->
+                    LocalThumb(matchedAlbum.embeddedArtTrack, isVideo = false, isAudioArt = true)
+                else -> {
+                    val extCover = dir?.listFiles()?.firstOrNull { f ->
+                        f.isFile && !f.name.startsWith(".") && FileTypes.category(f, false) == FileCategory.IMAGE &&
+                            listOf("cover", "folder", "album", "front", "artwork").any {
+                                f.nameWithoutExtension.lowercase(java.util.Locale.ROOT).contains(it)
+                            }
+                    }
+                    if (extCover != null) LocalThumb(extCover, isVideo = false, isAudioArt = false)
+                    else LocalThumb(file, isVideo = false, isAudioArt = true)
+                }
+            }
+            coverCache[key] = thumb
+            return thumb
+        }
+
+        fun addAudioFile(file: File, albumDir: File? = null) {
+            if (!file.isFile) return
+            val canon = runCatching { file.canonicalFile }.getOrDefault(file)
+            if (seen.add(canon.absolutePath)) {
+                val albumName = albumDir?.name ?: canon.parentFile?.name.orEmpty()
+                out += QueuedTrack(
+                    file = canon,
+                    title = canon.nameWithoutExtension.ifEmpty { canon.name },
+                    album = albumName,
+                    coverThumb = coverFor(canon, albumDir),
+                )
+            }
+        }
+
+        fun collectFromFolder(dir: File): List<File> {
+            val order = settings.folderSortOrder(dir.absolutePath, SortOrder(SortBy.NAME, ascending = true))
+            val rawChildren = dir.listFiles() ?: return emptyList()
+            val directTracks = rawChildren
+                .asSequence()
+                .filter { it.isFile && (showHidden || !it.name.startsWith(".")) && FileTypes.category(it, false) == FileCategory.AUDIO }
+                .map { FileItem.from(it, countChildren = false) }
+                .toList()
+                .sortedWith(order)
+                .map { it.file }
+            if (directTracks.isNotEmpty()) return directTracks
+            // Multi-disc / nested album folder fallback (1 level deep)
+            return rawChildren
+                .asSequence()
+                .filter { it.isDirectory && (showHidden || !it.name.startsWith(".")) }
+                .sortedWith(compareBy(NaturalOrder) { it.name })
+                .flatMap { sub ->
+                    val subOrder = settings.folderSortOrder(sub.absolutePath, SortOrder(SortBy.NAME, ascending = true))
+                    (sub.listFiles() ?: emptyArray())
+                        .asSequence()
+                        .filter { it.isFile && (showHidden || !it.name.startsWith(".")) && FileTypes.category(it, false) == FileCategory.AUDIO }
+                        .map { FileItem.from(it, countChildren = false) }
+                        .toList()
+                        .sortedWith(subOrder)
+                        .map { it.file }
+                        .asSequence()
+                }
+                .toList()
+        }
+
+        for (target in targets) {
+            when {
+                target.isFile && FileTypes.category(target, false) == FileCategory.AUDIO -> addAudioFile(target, null)
+                target.isDirectory -> collectFromFolder(target).forEach { addAudioFile(it, target) }
+            }
+        }
+        out
+    }
+
+    private fun enrichTrackMetadata(tracksToEnrich: List<QueuedTrack>, launchToken: Long) {
+        if (tracksToEnrich.isEmpty()) return
+        viewModelScope.launch {
+            val enrichedByPath = withContext(Dispatchers.IO) {
+                val mmr = MediaMetadataRetriever()
+                val map = HashMap<String, QueuedTrack>(tracksToEnrich.size)
+                try {
+                    for (qt in tracksToEnrich) {
+                        val updated = runCatching {
+                            mmr.setDataSource(qt.file.absolutePath)
+                            val tagTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                                ?.trim()?.takeIf { it.isNotEmpty() }
+                            val tagArtist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                                ?.trim()?.takeIf { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }
+                            val tagAlbum = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                                ?.trim()?.takeIf { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }
+                            val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                ?.toLongOrNull() ?: 0L
+                            qt.copy(
+                                title = tagTitle ?: qt.title,
+                                artist = tagArtist ?: qt.artist,
+                                album = tagAlbum ?: qt.album,
+                                durationMs = dur,
+                            )
+                        }.getOrDefault(qt)
+                        map[qt.file.absolutePath] = updated
+                    }
+                } finally {
+                    runCatching { mmr.release() }
+                }
+                map
+            }
+            val cur = nowPlaying ?: return@launch
+            if (playbackLaunchMs != launchToken) return@launch
+            val merged = cur.tracks.map { t -> enrichedByPath[t.file.absolutePath] ?: t }
+            val active = merged.getOrNull(cur.currentTrackIndex)
+            val updatedTitle = if (cur.liveMetadataReceived) {
+                cur.currentTrackTitle
+            } else {
+                active?.title ?: cur.currentTrackTitle
+            }
+            val updatedDuration = cur.trackDurationMs.takeIf { it > 0L } ?: active?.durationMs ?: 0L
+            nowPlaying = cur.copy(
+                tracks = merged,
+                currentTrackTitle = updatedTitle,
+                currentArtist = cur.currentArtist ?: active?.artist,
+                currentAlbum = cur.currentAlbum?.takeIf { it.isNotEmpty() } ?: active?.album,
+                trackDurationMs = updatedDuration,
+            )
+            if (cur.hasLaunchedPlayer && cur.isPlaying && !cur.liveMetadataReceived) {
+                scheduleFallbackAdvance()
+            }
+        }
+    }
+
+    private fun launchQueuedBatchFrom(launchContext: Context, startIndex: Int) {
+        val cur = nowPlaying ?: return
+        if (cur.tracks.isEmpty()) return
+        val safeStart = startIndex.coerceIn(0, cur.tracks.lastIndex)
+        val batch = cur.tracks.subList(safeStart, cur.tracks.size)
+        val batchFiles = batch.map { it.file }
+        val batchTitle = batch.first().album.ifEmpty { cur.title }
+
+        viewModelScope.launch {
+            val launchedPkg: String? = if (batchFiles.size == 1) {
+                FileIntents.openAudio(launchContext, batchFiles[0])
+            } else {
+                val playlist = withContext(Dispatchers.IO) {
+                    runCatching { FileIntents.writePlaylistFile(launchContext, batchFiles, batchTitle) }.getOrNull()
+                }
+                if (playlist != null) {
+                    FileIntents.launchPlaylist(launchContext, playlist, batchFiles, batchTitle)
+                } else {
+                    message("Couldn't create playlist")
+                    null
+                }
+            }
+            val latest = nowPlaying ?: return@launch
+            if (launchedPkg != null) {
+                pendingContinuationIndex = null
+                val now = SystemClock.uptimeMillis()
+                playbackLaunchMs = now
+                trackAdvanceJob?.cancel()
+                val firstTrack = latest.tracks.getOrNull(safeStart)
+                nowPlaying = latest.copy(
+                    currentTrackIndex = safeStart,
+                    currentTrackTitle = firstTrack?.title ?: latest.currentTrackTitle,
+                    currentArtist = firstTrack?.artist,
+                    currentAlbum = firstTrack?.album?.takeIf { it.isNotEmpty() } ?: latest.currentAlbum,
+                    coverThumb = firstTrack?.coverThumb ?: latest.coverThumb,
+                    launchedBatchStart = safeStart,
+                    launchedBatchEnd = latest.tracks.size,
+                    hasLaunchedPlayer = true,
+                    liveMetadataReceived = false,
+                    playerPackage = launchedPkg.takeIf { it.isNotBlank() } ?: latest.playerPackage,
+                    isPlaying = true,
+                    trackDurationMs = firstTrack?.durationMs ?: 0L,
+                    trackPositionMs = 0L,
+                    positionAnchorElapsedMs = now,
+                )
+                schedulePlaybackSync(delayMs = 2_000L)
+                scheduleFallbackAdvance()
+            } else if (!activityInForeground) {
+                pendingContinuationIndex = safeStart
+            }
+        }
+    }
+
     fun playAudioTargets(
         activityContext: android.content.Context,
         targets: List<File>,
@@ -1150,205 +1527,281 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (targets.isEmpty()) return
         selection = emptySet()
         viewModelScope.launch {
-            val collected = withContext(Dispatchers.IO) {
-                val seen = HashSet<String>()
-                val out = ArrayList<File>()
-
-                fun addAudioFile(file: File) {
-                    if (!file.isFile) return
-                    val canon = runCatching { file.canonicalFile }.getOrDefault(file)
-                    if (seen.add(canon.absolutePath)) out += canon
-                }
-
-                fun collectFromFolder(dir: File): List<File> {
-                    val order = settings.folderSortOrder(dir.absolutePath, SortOrder(SortBy.NAME, ascending = true))
-                    val rawChildren = dir.listFiles() ?: return emptyList()
-                    val directTracks = rawChildren
-                        .asSequence()
-                        .filter { it.isFile && (showHidden || !it.name.startsWith(".")) && FileTypes.category(it, false) == FileCategory.AUDIO }
-                        .map { FileItem.from(it, countChildren = false) }
-                        .toList()
-                        .sortedWith(order)
-                        .map { it.file }
-                    if (directTracks.isNotEmpty()) return directTracks
-                    // Multi-disc / nested album folder fallback (1 level deep)
-                    return rawChildren
-                        .asSequence()
-                        .filter { it.isDirectory && (showHidden || !it.name.startsWith(".")) }
-                        .sortedWith(compareBy(NaturalOrder) { it.name })
-                        .flatMap { sub ->
-                            val subOrder = settings.folderSortOrder(sub.absolutePath, SortOrder(SortBy.NAME, ascending = true))
-                            (sub.listFiles() ?: emptyArray())
-                                .asSequence()
-                                .filter { it.isFile && (showHidden || !it.name.startsWith(".")) && FileTypes.category(it, false) == FileCategory.AUDIO }
-                                .map { FileItem.from(it, countChildren = false) }
-                                .toList()
-                                .sortedWith(subOrder)
-                                .map { it.file }
-                                .asSequence()
-                        }
-                        .toList()
-                }
-
-                for (target in targets) {
-                    when {
-                        target.isFile && FileTypes.category(target, false) == FileCategory.AUDIO -> addAudioFile(target)
-                        target.isDirectory -> collectFromFolder(target).forEach(::addAudioFile)
-                    }
-                }
-                out
-            }
-
-            if (collected.isEmpty()) {
+            val initialTracks = collectAudioTracks(targets)
+            if (initialTracks.isEmpty()) {
                 message("No audio tracks found")
                 return@launch
             }
             val title = titleHint?.takeIf { it.isNotBlank() }
                 ?: targets.singleOrNull()?.let { if (it.isDirectory) it.name else it.nameWithoutExtension.ifEmpty { it.name } }
                 ?: "Playlist"
-            val coverThumb = withContext(Dispatchers.IO) {
-                val matchedAlbum = targets.firstOrNull { it.isDirectory }?.let { dir ->
-                    audioLibrary?.albums?.firstOrNull { it.folder.absolutePath == dir.absolutePath }
-                }
-                when {
-                    matchedAlbum?.coverImage != null ->
-                        LocalThumb(matchedAlbum.coverImage, isVideo = false, isAudioArt = false)
-                    matchedAlbum?.embeddedArtTrack != null ->
-                        LocalThumb(matchedAlbum.embeddedArtTrack, isVideo = false, isAudioArt = true)
-                    else -> {
-                        val parentDir = collected[0].parentFile
-                        val extCover = parentDir?.listFiles()?.firstOrNull { f ->
-                            f.isFile && !f.name.startsWith(".") && FileTypes.category(f, false) == FileCategory.IMAGE &&
-                                listOf("cover", "folder", "album", "front", "artwork").any {
-                                    f.nameWithoutExtension.lowercase(java.util.Locale.ROOT).contains(it)
-                                }
-                        }
-                        if (extCover != null) LocalThumb(extCover, isVideo = false, isAudioArt = false)
-                        else LocalThumb(collected[0], isVideo = false, isAudioArt = true)
-                    }
-                }
-            }
+            val files = initialTracks.map { it.file }
 
-            val launchedPkg: String? = if (collected.size == 1) {
-                FileIntents.openAudio(activityContext, collected[0])
+            val launchedPkg: String? = if (files.size == 1) {
+                FileIntents.openAudio(activityContext, files[0])
             } else {
                 val playlist = withContext(Dispatchers.IO) {
-                    runCatching { FileIntents.writePlaylistFile(activityContext, collected, title) }.getOrNull()
+                    runCatching { FileIntents.writePlaylistFile(activityContext, files, title) }.getOrNull()
                 }
                 if (playlist != null) {
-                    FileIntents.launchPlaylist(activityContext, playlist, collected, title)
+                    FileIntents.launchPlaylist(activityContext, playlist, files, title)
                 } else {
                     message("Couldn't create playlist")
                     null
                 }
             }
             if (launchedPkg != null) {
-                val initialTracks = collected.map { f ->
-                    QueuedTrack(file = f, title = f.nameWithoutExtension.ifEmpty { f.name })
-                }
+                pendingContinuationIndex = null
                 val launchTime = SystemClock.uptimeMillis()
                 playbackLaunchMs = launchTime
                 trackAdvanceJob?.cancel()
+                val first = initialTracks.first()
                 nowPlaying = NowPlayingState(
                     title = title,
-                    trackCount = collected.size,
-                    currentTrackTitle = initialTracks.firstOrNull()?.title,
+                    trackCount = initialTracks.size,
+                    currentTrackTitle = first.title,
+                    currentArtist = first.artist,
+                    currentAlbum = first.album.ifEmpty { title },
                     currentTrackIndex = 0,
                     tracks = initialTracks,
+                    launchedBatchStart = 0,
+                    launchedBatchEnd = initialTracks.size,
+                    hasLaunchedPlayer = true,
                     liveMetadataReceived = false,
-                    coverThumb = coverThumb,
+                    coverThumb = first.coverThumb,
                     playerPackage = launchedPkg.takeIf { it.isNotBlank() },
                     isPlaying = true,
+                    trackDurationMs = first.durationMs,
+                    trackPositionMs = 0L,
+                    positionAnchorElapsedMs = launchTime,
                 )
                 schedulePlaybackSync(delayMs = 2_000L)
-
-                // Enrich queued tracks with ID3/tag titles & durations in the background for clean display & fallback advance
-                viewModelScope.launch {
-                    val enriched = withContext(Dispatchers.IO) {
-                        val mmr = MediaMetadataRetriever()
-                        try {
-                            initialTracks.map { qt ->
-                                runCatching {
-                                    mmr.setDataSource(qt.file.absolutePath)
-                                    val tagTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                                        ?.trim()?.takeIf { it.isNotEmpty() }
-                                    val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                                        ?.toLongOrNull() ?: 0L
-                                    qt.copy(title = tagTitle ?: qt.title, durationMs = dur)
-                                }.getOrDefault(qt)
-                            }
-                        } finally {
-                            runCatching { mmr.release() }
-                        }
-                    }
-                    val cur = nowPlaying
-                    if (cur != null && playbackLaunchMs == launchTime) {
-                        val updatedTitle = if (cur.liveMetadataReceived) {
-                            cur.currentTrackTitle
-                        } else {
-                            enriched.getOrNull(cur.currentTrackIndex)?.title ?: cur.currentTrackTitle
-                        }
-                        nowPlaying = cur.copy(
-                            tracks = enriched,
-                            currentTrackTitle = updatedTitle,
-                        )
-                        if (!cur.liveMetadataReceived) scheduleFallbackAdvance()
-                    }
-                }
+                enrichTrackMetadata(initialTracks, launchTime)
             }
         }
     }
 
+    fun addToPlaylist(
+        targets: List<File>,
+        titleHint: String? = null,
+    ) {
+        if (targets.isEmpty()) return
+        selection = emptySet()
+        viewModelScope.launch {
+            val newTracks = collectAudioTracks(targets)
+            if (newTracks.isEmpty()) {
+                message("No audio tracks found")
+                return@launch
+            }
+            val cur = nowPlaying
+            if (cur == null) {
+                val launchToken = SystemClock.uptimeMillis()
+                playbackLaunchMs = launchToken
+                val title = titleHint?.takeIf { it.isNotBlank() }
+                    ?: targets.singleOrNull()?.let { if (it.isDirectory) it.name else it.nameWithoutExtension.ifEmpty { it.name } }
+                    ?: "Playlist"
+                val first = newTracks.first()
+                nowPlaying = NowPlayingState(
+                    title = title,
+                    trackCount = newTracks.size,
+                    currentTrackTitle = first.title,
+                    currentArtist = first.artist,
+                    currentAlbum = first.album.ifEmpty { title },
+                    currentTrackIndex = 0,
+                    tracks = newTracks,
+                    launchedBatchStart = 0,
+                    launchedBatchEnd = 0,
+                    hasLaunchedPlayer = false,
+                    liveMetadataReceived = false,
+                    coverThumb = first.coverThumb,
+                    isPlaying = false,
+                    trackDurationMs = first.durationMs,
+                    trackPositionMs = 0L,
+                    positionAnchorElapsedMs = 0L,
+                )
+                enrichTrackMetadata(newTracks, launchToken)
+                val addedMsg = if (newTracks.size == 1) {
+                    "Added \"${first.title}\" to playlist"
+                } else {
+                    "Added ${newTracks.size} tracks to playlist"
+                }
+                message(addedMsg)
+            } else {
+                val updatedTracks = cur.tracks + newTracks
+                val token = playbackLaunchMs.takeIf { it > 0L } ?: SystemClock.uptimeMillis().also { playbackLaunchMs = it }
+                nowPlaying = cur.copy(
+                    tracks = updatedTracks,
+                    trackCount = updatedTracks.size,
+                )
+                enrichTrackMetadata(newTracks, token)
+                if (cur.hasLaunchedPlayer && cur.isPlaying && !cur.liveMetadataReceived) {
+                    scheduleFallbackAdvance()
+                }
+                val addedMsg = if (newTracks.size == 1) {
+                    "Added 1 track to playlist (${updatedTracks.size} total)"
+                } else {
+                    "Added ${newTracks.size} tracks to playlist (${updatedTracks.size} total)"
+                }
+                message(addedMsg)
+            }
+        }
+    }
+
+    fun playFromPlaylistIndex(activityContext: Context, index: Int) {
+        launchQueuedBatchFrom(activityContext, index)
+    }
+
+    fun removeFromPlaylist(index: Int) {
+        val cur = nowPlaying ?: return
+        if (index !in cur.tracks.indices) return
+        val updated = cur.tracks.toMutableList().apply { removeAt(index) }
+        if (updated.isEmpty()) {
+            dismissNowPlaying()
+            return
+        }
+        val newCurrent = when {
+            index < cur.currentTrackIndex -> (cur.currentTrackIndex - 1).coerceAtLeast(0)
+            index == cur.currentTrackIndex -> cur.currentTrackIndex.coerceAtMost(updated.lastIndex)
+            else -> cur.currentTrackIndex
+        }
+        val newStart = if (index < cur.launchedBatchStart) (cur.launchedBatchStart - 1).coerceAtLeast(0) else cur.launchedBatchStart.coerceAtMost(updated.size)
+        val newEnd = if (index < cur.launchedBatchEnd) (cur.launchedBatchEnd - 1).coerceAtLeast(newStart) else cur.launchedBatchEnd.coerceAtMost(updated.size)
+        val active = updated[newCurrent]
+        nowPlaying = cur.copy(
+            tracks = updated,
+            trackCount = updated.size,
+            currentTrackIndex = newCurrent,
+            currentTrackTitle = if (index == cur.currentTrackIndex) active.title else cur.currentTrackTitle,
+            currentAlbum = if (index == cur.currentTrackIndex) active.album.ifEmpty { cur.title } else cur.currentAlbum,
+            coverThumb = if (index == cur.currentTrackIndex) active.coverThumb ?: cur.coverThumb else cur.coverThumb,
+            launchedBatchStart = newStart,
+            launchedBatchEnd = newEnd,
+        )
+    }
+
     fun toggleMediaPlayPause(activityContext: Context) {
         val cur = nowPlaying ?: return
+        if (!cur.hasLaunchedPlayer) {
+            launchQueuedBatchFrom(activityContext, cur.currentTrackIndex)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val pos = computedTrackPositionMs(cur, now)
         FileIntents.dispatchMediaKey(activityContext, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         val nextPlaying = !cur.isPlaying
-        nowPlaying = cur.copy(isPlaying = nextPlaying)
+        nowPlaying = cur.copy(
+            isPlaying = nextPlaying,
+            trackPositionMs = pos,
+            positionAnchorElapsedMs = now,
+        )
         if (!nextPlaying) trackAdvanceJob?.cancel() else scheduleFallbackAdvance()
         schedulePlaybackSync(delayMs = 500L)
     }
 
     fun mediaSkipNext(activityContext: Context) {
+        val cur = nowPlaying ?: return
+        if (!cur.hasLaunchedPlayer) {
+            val nextIdx = (cur.currentTrackIndex + 1).coerceAtMost(cur.tracks.lastIndex)
+            val track = cur.tracks.getOrNull(nextIdx) ?: return
+            nowPlaying = cur.copy(
+                currentTrackIndex = nextIdx,
+                currentTrackTitle = track.title,
+                currentArtist = track.artist,
+                currentAlbum = track.album.ifEmpty { cur.title },
+                coverThumb = track.coverThumb ?: cur.coverThumb,
+                trackDurationMs = track.durationMs,
+                trackPositionMs = 0L,
+            )
+            return
+        }
+        // Seamlessly step into newly appended queued tracks when skipping past the end of the active batch
+        if (cur.currentTrackIndex >= cur.launchedBatchEnd - 1 && cur.launchedBatchEnd < cur.tracks.size) {
+            launchQueuedBatchFrom(activityContext, cur.launchedBatchEnd)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
         FileIntents.dispatchMediaKey(activityContext, KeyEvent.KEYCODE_MEDIA_NEXT)
-        val cur = nowPlaying
-        if (cur != null && !cur.liveMetadataReceived && cur.tracks.size > 1) {
+        if (!cur.liveMetadataReceived && cur.tracks.size > 1) {
             val nextIdx = (cur.currentTrackIndex + 1).coerceAtMost(cur.tracks.lastIndex)
             if (nextIdx != cur.currentTrackIndex) {
+                val track = cur.tracks[nextIdx]
                 nowPlaying = cur.copy(
                     currentTrackIndex = nextIdx,
-                    currentTrackTitle = cur.tracks[nextIdx].title,
+                    currentTrackTitle = track.title,
+                    currentArtist = track.artist,
+                    currentAlbum = track.album.ifEmpty { cur.title },
+                    coverThumb = track.coverThumb ?: cur.coverThumb,
                     isPlaying = true,
+                    trackDurationMs = track.durationMs,
+                    trackPositionMs = 0L,
+                    positionAnchorElapsedMs = now,
                 )
                 scheduleFallbackAdvance()
             }
+        } else {
+            nowPlaying = cur.copy(trackPositionMs = 0L, positionAnchorElapsedMs = now)
         }
         schedulePlaybackSync(delayMs = 500L)
     }
 
     fun mediaSkipPrevious(activityContext: Context) {
+        val cur = nowPlaying ?: return
+        if (!cur.hasLaunchedPlayer) {
+            val prevIdx = (cur.currentTrackIndex - 1).coerceAtLeast(0)
+            val track = cur.tracks.getOrNull(prevIdx) ?: return
+            nowPlaying = cur.copy(
+                currentTrackIndex = prevIdx,
+                currentTrackTitle = track.title,
+                currentArtist = track.artist,
+                currentAlbum = track.album.ifEmpty { cur.title },
+                coverThumb = track.coverThumb ?: cur.coverThumb,
+                trackDurationMs = track.durationMs,
+                trackPositionMs = 0L,
+            )
+            return
+        }
+        if (cur.currentTrackIndex <= cur.launchedBatchStart && cur.launchedBatchStart > 0) {
+            launchQueuedBatchFrom(activityContext, cur.launchedBatchStart - 1)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
         FileIntents.dispatchMediaKey(activityContext, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-        val cur = nowPlaying
-        if (cur != null && !cur.liveMetadataReceived && cur.tracks.size > 1) {
+        if (!cur.liveMetadataReceived && cur.tracks.size > 1) {
             val prevIdx = (cur.currentTrackIndex - 1).coerceAtLeast(0)
             if (prevIdx != cur.currentTrackIndex) {
+                val track = cur.tracks[prevIdx]
                 nowPlaying = cur.copy(
                     currentTrackIndex = prevIdx,
-                    currentTrackTitle = cur.tracks[prevIdx].title,
+                    currentTrackTitle = track.title,
+                    currentArtist = track.artist,
+                    currentAlbum = track.album.ifEmpty { cur.title },
+                    coverThumb = track.coverThumb ?: cur.coverThumb,
                     isPlaying = true,
+                    trackDurationMs = track.durationMs,
+                    trackPositionMs = 0L,
+                    positionAnchorElapsedMs = now,
                 )
                 scheduleFallbackAdvance()
             }
+        } else {
+            nowPlaying = cur.copy(trackPositionMs = 0L, positionAnchorElapsedMs = now)
         }
         schedulePlaybackSync(delayMs = 500L)
     }
 
     fun openMediaPlayer(activityContext: Context) {
-        if (!FileIntents.openPlayerApp(activityContext, nowPlaying?.playerPackage)) {
+        val cur = nowPlaying
+        if (cur != null && !cur.hasLaunchedPlayer) {
+            launchQueuedBatchFrom(activityContext, cur.currentTrackIndex)
+            return
+        }
+        if (!FileIntents.openPlayerApp(activityContext, cur?.playerPackage)) {
             message("No audio player found")
         }
     }
 
     fun dismissNowPlaying() {
+        pendingContinuationIndex = null
         trackAdvanceJob?.cancel()
         nowPlaying = null
     }

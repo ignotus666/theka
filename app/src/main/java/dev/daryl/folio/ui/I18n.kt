@@ -98,6 +98,15 @@ object I18n {
         REGEX_DIRECT_FILES.matchEntire(en)?.let { return "${it.groupValues[1]} archivos directos" }
         REGEX_ALL_OF.matchEntire(en)?.let { return "Todo en ${it.groupValues[1]}" }
         REGEX_TRACKS.matchEntire(en)?.let { return "${it.groupValues[1]} pistas" }
+        REGEX_ADDED_TRACK_PLAYLIST.matchEntire(en)?.let { return "«${it.groupValues[1]}» añadida a la lista" }
+        REGEX_ADDED_TRACKS_PLAYLIST.matchEntire(en)?.let { return "${it.groupValues[1]} pistas añadidas a la lista" }
+        REGEX_ADDED_ONE_TOTAL.matchEntire(en)?.let { return "1 pista añadida a la lista (${it.groupValues[1]} en total)" }
+        REGEX_ADDED_MANY_TOTAL.matchEntire(en)?.let {
+            return "${it.groupValues[1]} pistas añadidas a la lista (${it.groupValues[2]} en total)"
+        }
+        REGEX_BT_FALLBACK.matchEntire(en)?.let {
+            return "No se pudo conectar directamente con Theka en «${it.groupValues[1]}». ¿Enviar usando Bluetooth estándar (funciona con cualquier PC o teléfono)?"
+        }
         return en
     }
 
@@ -133,6 +142,11 @@ object I18n {
     private val REGEX_DIRECT_FILES = Regex("""^(\d+) direct files$""")
     private val REGEX_ALL_OF = Regex("""^All of (.+)$""")
     private val REGEX_TRACKS = Regex("""^(\d+) tracks$""")
+    private val REGEX_ADDED_TRACK_PLAYLIST = Regex("""^Added "(.+)" to playlist$""")
+    private val REGEX_ADDED_TRACKS_PLAYLIST = Regex("""^Added (\d+) tracks to playlist$""")
+    private val REGEX_ADDED_ONE_TOTAL = Regex("""^Added 1 track to playlist \((\d+) total\)$""")
+    private val REGEX_ADDED_MANY_TOTAL = Regex("""^Added (\d+) tracks to playlist \((\d+) total\)$""")
+    private val REGEX_BT_FALLBACK = Regex("""^Couldn't connect directly to Theka on "(.+)"\. Send using standard Bluetooth instead \(works with any PC or phone\)\?$""")
 
     private val ES_EXACT: Map<String, String> = mapOf(
         // App & Navigation
@@ -251,6 +265,12 @@ object I18n {
         "Edit" to "Editar",
         "Play" to "Reproducir",
         "Play all" to "Reproducir todo",
+        "Add to playlist" to "Añadir a la lista",
+        "Playlist" to "Lista de reproducción",
+        "Queued" to "En cola",
+        "Queued next" to "Siguiente en cola",
+        "Open player" to "Abrir reproductor",
+        "Clear playlist" to "Vaciar lista",
         "Playing" to "Reproduciendo",
         "Paused" to "En pausa",
         "Pause" to "Pausa",
@@ -566,6 +586,50 @@ object I18n {
         "FTP Server" to "Servidor FTP",
         "FTP" to "FTP",
         "Wi-Fi" to "Wi-Fi",
+        "Bluetooth" to "Bluetooth",
+        "Bluetooth Transfer" to "Transferencia Bluetooth",
+        "Send over Bluetooth" to "Enviar por Bluetooth",
+        "Send via Bluetooth" to "Enviar por Bluetooth",
+        "Close Bluetooth Transfer" to "Cerrar transferencia Bluetooth",
+        "Refresh" to "Actualizar",
+        "Bluetooth settings" to "Ajustes de Bluetooth",
+        "Bluetooth hardware isn't available on this device." to "Este dispositivo no dispone de hardware Bluetooth.",
+        "Bluetooth sharing isn't available on this device" to "No se puede compartir por Bluetooth en este dispositivo",
+        "Folders can't be shared — compress them first" to "No se pueden compartir carpetas — comprímelas primero",
+        "Bluetooth is turned off" to "El Bluetooth está desactivado",
+        "Grant Nearby devices access for direct transfer" to "Concede acceso a Dispositivos cercanos para transferencia directa",
+        "Bluetooth ready" to "Bluetooth listo",
+        "Bluetooth ready to send & receive" to "Bluetooth listo para enviar y recibir",
+        "Allow Nearby devices" to "Permitir dispositivos cercanos",
+        "Needed to list paired devices, make your phone discoverable, and receive files directly between Theka devices." to
+            "Necesario para listar dispositivos vinculados, hacer visible tu teléfono y recibir archivos directamente entre dispositivos con Theka.",
+        "Grant permission" to "Conceder permiso",
+        "Turn on Bluetooth to send and receive files." to "Activa el Bluetooth para enviar y recibir archivos.",
+        "Enable Bluetooth" to "Activar Bluetooth",
+        "Sending to" to "Enviando a",
+        "Receiving from" to "Recibiendo de",
+        "Select files to send over Bluetooth" to "Selecciona archivos para enviar por Bluetooth",
+        "Ready to send" to "Listo para enviar",
+        "Add files" to "Añadir archivos",
+        "more" to "más",
+        "Works with any PC, Mac, Linux machine, or phone — or tap a paired Theka phone below for direct transfer (supports APKs)." to
+            "Funciona con cualquier PC, Mac, Linux o teléfono; o pulsa un teléfono vinculado con Theka abajo para transferencia directa (admite APKs).",
+        "Receive files" to "Recibir archivos",
+        "Make discoverable (5 min)" to "Hacer visible (5 min)",
+        "Phone is now visible to nearby Bluetooth devices" to "El teléfono ahora es visible para dispositivos Bluetooth cercanos",
+        "Save received files to" to "Guardar archivos recibidos en",
+        "Choose receive folder" to "Elegir carpeta de recepción",
+        "Theka-to-Theka transfers save to this folder; standard Bluetooth files from a PC or another phone arrive in Downloads / Bluetooth." to
+            "Las transferencias entre Theka se guardan en esta carpeta; los archivos Bluetooth estándar de un PC u otro teléfono llegan a Descargas / Bluetooth.",
+        "Paired devices" to "Dispositivos vinculados",
+        "Pair new" to "Vincular",
+        "No paired Bluetooth devices found. Tap Pair new to connect a PC or phone." to
+            "No hay dispositivos Bluetooth vinculados. Pulsa Vincular para conectar un PC o teléfono.",
+        "Tap for direct Theka transfer" to "Pulsa para transferencia directa con Theka",
+        "Send" to "Enviar",
+        "Incoming Bluetooth transfer" to "Transferencia Bluetooth entrante",
+        "From" to "De",
+        "Use standard Bluetooth?" to "¿Usar Bluetooth estándar?",
         "Connect to Wi-Fi to mount your phone over FTP." to "Conéctate al Wi-Fi para montar tu teléfono por FTP.",
         "FTP Server active" to "Servidor FTP activo",
         "connected" to "conectado(s)",

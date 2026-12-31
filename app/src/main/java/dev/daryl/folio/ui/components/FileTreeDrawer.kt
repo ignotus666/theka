@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -94,6 +95,7 @@ fun FileTreeDrawer(
     onOpenVault: () -> Unit,
     onOpenWifiTransfer: () -> Unit,
     onOpenFtpServer: () -> Unit,
+    onOpenBluetoothTransfer: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenCleaner: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -266,6 +268,7 @@ fun FileTreeDrawer(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DrawerMiniTile(Icons.Rounded.WifiTethering, t("Wi-Fi"), Modifier.weight(1f), onOpenWifiTransfer)
                 DrawerMiniTile(Icons.Rounded.Lan, t("FTP"), Modifier.weight(1f), onOpenFtpServer)
+                DrawerMiniTile(Icons.Rounded.Bluetooth, t("Bluetooth"), Modifier.weight(1f), onOpenBluetoothTransfer)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DrawerMiniTile(Icons.Rounded.DeleteOutline, t("Bin"), Modifier.weight(1f), onOpenTrash)
@@ -481,13 +484,19 @@ private fun DrawerMiniTile(
         modifier = modifier,
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

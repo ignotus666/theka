@@ -66,6 +66,10 @@ fun FileDialogs(state: FileDialogState, vm: MainViewModel, showInFolder: Boolean
                 state.sheetItem = null
                 when (action) {
                     FileAction.PLAY_ALL -> vm.playAudioTargets(context, listOf(item.file), titleHint = item.name)
+                    FileAction.ADD_TO_PLAYLIST -> vm.addToPlaylist(
+                        listOf(item.file),
+                        titleHint = if (item.isDirectory) item.name else item.file.nameWithoutExtension.ifEmpty { item.name },
+                    )
                     FileAction.INSTALL -> FileIntents.installApk(context, item.file)
                     FileAction.PEEK_ARCHIVE -> vm.openArchiveBrowser(item.file)
                     FileAction.OPEN_WITH -> FileIntents.open(context, item.file, chooser = true)
@@ -77,6 +81,7 @@ fun FileDialogs(state: FileDialogState, vm: MainViewModel, showInFolder: Boolean
                     FileAction.FAVORITE -> vm.toggleFavorite(item.file)
                     FileAction.SHARE -> FileIntents.share(context, listOf(item.file))
                     FileAction.WIFI_SEND -> vm.openWifiTransfer(listOf(item.file))
+                    FileAction.BLUETOOTH_SEND -> vm.openBluetoothTransfer(listOf(item.file))
                     FileAction.PRINT -> FilePrinter.print(context, item.file)
                     FileAction.COPY -> vm.openDestinationPicker(listOf(item.file), move = false)
                     FileAction.MOVE -> vm.openDestinationPicker(listOf(item.file), move = true)
