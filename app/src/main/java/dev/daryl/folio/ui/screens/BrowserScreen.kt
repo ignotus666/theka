@@ -383,7 +383,7 @@ private fun BrowserTopBar(
             IconButton(onClick = { vm.searchActive = true }) { Icon(Icons.Rounded.Search, "Search") }
             IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
             DropdownMenu(sortMenu, onDismissRequest = { sortMenu = false }) {
-                val order = vm.sortOrder
+                val order = vm.sortOrderFor(dir, screen.galleryMode)
                 listOf(SortBy.NAME to "Name", SortBy.DATE to "Date modified", SortBy.SIZE to "Size", SortBy.TYPE to "Type")
                     .forEach { (by, label) ->
                         DropdownMenuItem(
@@ -392,7 +392,7 @@ private fun BrowserTopBar(
                             onClick = {
                                 // Sensible default direction: newest / largest first
                                 val asc = if (order.by == by) order.ascending else by == SortBy.NAME || by == SortBy.TYPE
-                                vm.updateSort(order.copy(by = by, ascending = asc))
+                                vm.updateFolderSort(dir, order.copy(by = by, ascending = asc))
                                 sortMenu = false
                             },
                         )
@@ -401,7 +401,7 @@ private fun BrowserTopBar(
                 DropdownMenuItem(
                     text = { Text(t("Ascending")) },
                     leadingIcon = { Checkbox(order.ascending, onCheckedChange = null) },
-                    onClick = { vm.updateSort(order.copy(ascending = !order.ascending)); sortMenu = false },
+                    onClick = { vm.updateFolderSort(dir, order.copy(ascending = !order.ascending)); sortMenu = false },
                 )
             }
             IconButton(onClick = { moreMenu = true }) { Icon(Icons.Rounded.MoreVert, "More") }

@@ -147,12 +147,21 @@ class Settings(context: Context) {
         get() = getEnum("recent_view_mode", ViewMode.GRID)
         set(v) = prefs.edit().putString("recent_view_mode", v.name).apply()
 
-    var sortOrder: SortOrder
-        get() = SortOrder(
-            by = getEnum("sort_by", SortBy.NAME),
-            ascending = prefs.getBoolean("sort_asc", true),
+    fun folderSortOrder(path: String, defaultOrder: SortOrder): SortOrder {
+        val byKey = "folder_sort_by_$path"
+        if (!prefs.contains(byKey)) return defaultOrder
+        return SortOrder(
+            by = getEnum(byKey, defaultOrder.by),
+            ascending = prefs.getBoolean("folder_sort_asc_$path", defaultOrder.ascending),
         )
-        set(v) = prefs.edit().putString("sort_by", v.by.name).putBoolean("sort_asc", v.ascending).apply()
+    }
+
+    fun setFolderSortOrder(path: String, order: SortOrder) {
+        prefs.edit()
+            .putString("folder_sort_by_$path", order.by.name)
+            .putBoolean("folder_sort_asc_$path", order.ascending)
+            .apply()
+    }
 
     var homeSortOrder: HomeSortOrder
         get() = HomeSortOrder(

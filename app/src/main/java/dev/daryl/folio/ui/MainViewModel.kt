@@ -37,6 +37,7 @@ import dev.daryl.folio.data.PasswordRequiredException
 import dev.daryl.folio.data.PhotoEditState
 import dev.daryl.folio.data.PhotoEditorEngine
 import dev.daryl.folio.data.Settings
+import dev.daryl.folio.data.SortBy
 import dev.daryl.folio.data.SortOrder
 import dev.daryl.folio.data.StorageVolumeInfo
 import dev.daryl.folio.data.StorageVolumes
@@ -156,8 +157,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var recentViewMode by mutableStateOf(settings.recentViewMode)
         private set
-    var sortOrder by mutableStateOf(settings.sortOrder)
-        private set
+    private var folderSortOverrides by mutableStateOf<Map<String, SortOrder>>(emptyMap())
+    val sortOrder: SortOrder
+        get() {
+            val browser = screen as? Screen.Browser
+            val dir = browser?.dir ?: currentDir
+            val galleryMode = browser?.galleryMode == true
+            return if (dir == null) defaultSortOrder(galleryMode) else sortOrderFor(dir, galleryMode)
+        }
     var homeSortOrder by mutableStateOf(settings.homeSortOrder)
         private set
     var galleryMediaOnly by mutableStateOf(settings.galleryMediaOnly)
@@ -1427,9 +1434,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- preferences ----------------------------------------------------------------------
 
-    fun updateSort(order: SortOrder) {
-        sortOrder = order
-        settings.sortOrder = order
+    private fun defaultSortOrder(galleryMode: Boolean): SortOrder =
+        if (galleryMode) SortOrder(SortBy.DATE, ascending = false)
+        else SortOrder(SortBy.NAME, ascending = true)
+
+    fun sortOrderFor(dir: File, galleryMode: Boolean = false): SortOrder =
+        folderSortOverrides[dir.absolutePath] ?: settings.folderSortOrder(dir.absolutePath, defaultSortOrder(galleryMode))
+
+    fun updateFolderSort(dir: File, order: SortOrder) {
+        settings.setFolderSortOrder(dir.absolutePath, order)
+        folderSortOverrides = folderSortOverrides + (dir.absolutePath to order)
     }
 
     fun updateHomeSort(order: HomeSortOrder) {
