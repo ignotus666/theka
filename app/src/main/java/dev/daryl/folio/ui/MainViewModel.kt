@@ -23,6 +23,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.daryl.folio.audio.AudioPlayerState
+import dev.daryl.folio.audio.AudioQueueTrack
+import dev.daryl.folio.audio.PlaylistStore
+import dev.daryl.folio.audio.SavedPlaylist
+import dev.daryl.folio.audio.ThekaAudioEngine
 import dev.daryl.folio.data.AccentPalette
 import dev.daryl.folio.data.AppLanguage
 import dev.daryl.folio.data.Archives
@@ -104,6 +109,7 @@ sealed interface Screen {
         val receiveDir: File,
         val sessionId: Long = System.nanoTime(),
     ) : Screen
+    data class AudioPlayer(val initialTab: Int = 0) : Screen
     data class PickDestination(val files: List<File>, val move: Boolean) : Screen
 }
 
@@ -142,6 +148,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = Settings(app)
     private val vault = VaultManager(app)
     private val trash = TrashManager(app)
+    val audioEngine = ThekaAudioEngine.get(app)
+    val audioPlayerState = audioEngine.state
     private val context get() = getApplication<Application>()
 
     // ---- global ---------------------------------------------------------------------------
@@ -217,6 +225,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var galleryMediaOnly by mutableStateOf(settings.galleryMediaOnly)
         private set
     var showAudioFolders by mutableStateOf(settings.showAudioFolders)
+        private set
+    var useBuiltInAudioPlayer by mutableStateOf(settings.useBuiltInAudioPlayer)
+        private set
+    var savedPlaylists by mutableStateOf<List<SavedPlaylist>>(emptyList())
+        private set
+    var hasSavedAudioSession by mutableStateOf(audioEngine.hasSavedSession())
         private set
     var pinnedFolders by mutableStateOf(settings.pinnedFolders)
         private set
@@ -297,6 +311,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var nowPlaying by mutableStateOf<NowPlayingState?>(null)
         private set
+    private var hasBuiltInAudioQueue by mutableStateOf(false)
+    val hasActiveAudioBar: Boolean
+        get() = (useBuiltInAudioPlayer && hasBuiltInAudioQueue) || nowPlaying != null
     var nowPlayingXFraction by mutableStateOf(settings.nowPlayingXFraction)
         private set
     var nowPlayingYFraction by mutableStateOf(settings.nowPlayingYFraction)
@@ -436,6 +453,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        viewModelScope.launch {
+            audioEngine.state.collect { st ->
+                hasBuiltInAudioQueue = st.hasQueue
+            }
+        }
         runCatching {
             audioManager?.registerAudioPlaybackCallback(playbackCallback, Handler(Looper.getMainLooper()))
         }
@@ -726,6 +748,123 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setBluetoothReceiveDir(dir: File) {
         settings.bluetoothReceiveDir = dir.absolutePath
+    }
+
+    fun openAudioPlayer(initialTab: Int = 0) {
+        val cur = screen
+        if (cur is Screen.AudioPlayer) {
+            if (cur.initialTab != initialTab) stack[stack.lastIndex] = Screen.AudioPlayer(initialTab)
+            return
+        }
+        selection = emptySet()
+        refreshSavedPlaylists()
+        stack += Screen.AudioPlayer(initialTab)
+    }
+
+    fun toggleUseBuiltInAudioPlayer() {
+        val next = !useBuiltInAudioPlayer
+        useBuiltInAudioPlayer = next
+        settings.useBuiltInAudioPlayer = next
+        if (!next) {
+            audioEngine.clearQueue()
+        } else {
+            dismissNowPlaying()
+        }
+    }
+
+    fun refreshSavedPlaylists() {
+        viewModelScope.launch {
+            savedPlaylists = withContext(Dispatchers.IO) { PlaylistStore.listPlaylists() }
+            hasSavedAudioSession = audioEngine.hasSavedSession()
+        }
+    }
+
+    fun saveCurrentPlaylist(name: String) {
+        val tracks = if (useBuiltInAudioPlayer) {
+            audioEngine.state.value.tracks.map { it.file }
+        } else {
+            nowPlaying?.tracks?.map { it.file }.orEmpty()
+        }
+        if (tracks.isEmpty()) {
+            message("Playlist is empty")
+            return
+        }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { PlaylistStore.savePlaylist(name, tracks) }.getOrNull()
+            }
+            if (saved != null) {
+                scan(listOf(saved))
+                refreshSavedPlaylists()
+                message("Saved playlist \"${saved.nameWithoutExtension}\"")
+            } else {
+                message("Couldn't save playlist")
+            }
+        }
+    }
+
+    fun loadSavedPlaylist(activityContext: Context, playlist: SavedPlaylist, autoPlay: Boolean = true) {
+        viewModelScope.launch {
+            val files = withContext(Dispatchers.IO) { PlaylistStore.parsePlaylistFiles(playlist.file) }
+            if (files.isEmpty()) {
+                message("No audio tracks found")
+                return@launch
+            }
+            if (autoPlay) {
+                playAudioTargets(activityContext, files, titleHint = playlist.name)
+            } else {
+                addToPlaylist(files, titleHint = playlist.name)
+            }
+        }
+    }
+
+    fun renameSavedPlaylist(playlist: SavedPlaylist, newName: String) {
+        viewModelScope.launch {
+            val renamed = withContext(Dispatchers.IO) { PlaylistStore.renamePlaylist(playlist.file, newName) }
+            if (renamed != null) {
+                scan(listOf(playlist.file, renamed))
+                refreshSavedPlaylists()
+                message("Renamed playlist to \"${renamed.nameWithoutExtension}\"")
+            } else {
+                message("Couldn't rename playlist")
+            }
+        }
+    }
+
+    fun deleteSavedPlaylist(playlist: SavedPlaylist) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { PlaylistStore.deletePlaylist(playlist.file) }
+            if (ok) {
+                scan(listOf(playlist.file))
+                refreshSavedPlaylists()
+                message("Deleted playlist \"${playlist.name}\"")
+            }
+        }
+    }
+
+    fun resumeSavedAudioSession() {
+        viewModelScope.launch {
+            val snap = withContext(Dispatchers.IO) { audioEngine.savedSessionSnapshot() }
+            if (snap == null) {
+                hasSavedAudioSession = false
+                return@launch
+            }
+            val (files, idx, posMs) = snap
+            val queued = collectAudioTracks(files)
+            if (queued.isEmpty()) return@launch
+            val engineTracks = queued.map { qt ->
+                AudioQueueTrack(
+                    file = qt.file,
+                    title = qt.title,
+                    album = qt.album,
+                    artist = qt.artist,
+                    durationMs = qt.durationMs,
+                    coverThumb = qt.coverThumb,
+                )
+            }
+            nowPlaying = null
+            audioEngine.playTracks(engineTracks, startIndex = idx, startPositionMs = posMs, autoPlay = true)
+        }
     }
 
     fun openArchiveBrowser(archive: File) {
@@ -1532,6 +1671,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 message("No audio tracks found")
                 return@launch
             }
+            if (useBuiltInAudioPlayer) {
+                nowPlaying = null
+                val engineTracks = initialTracks.map { qt ->
+                    AudioQueueTrack(
+                        file = qt.file,
+                        title = qt.title,
+                        album = qt.album,
+                        artist = qt.artist,
+                        durationMs = qt.durationMs,
+                        coverThumb = qt.coverThumb,
+                    )
+                }
+                audioEngine.playTracks(engineTracks, startIndex = 0, startPositionMs = 0L, autoPlay = true)
+                hasSavedAudioSession = true
+                return@launch
+            }
             val title = titleHint?.takeIf { it.isNotBlank() }
                 ?: targets.singleOrNull()?.let { if (it.isDirectory) it.name else it.nameWithoutExtension.ifEmpty { it.name } }
                 ?: "Playlist"
@@ -1581,6 +1736,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun playNextAudioTargets(
+        targets: List<File>,
+        titleHint: String? = null,
+    ) {
+        if (targets.isEmpty()) return
+        selection = emptySet()
+        viewModelScope.launch {
+            val newTracks = collectAudioTracks(targets)
+            if (newTracks.isEmpty()) {
+                message("No audio tracks found")
+                return@launch
+            }
+            if (useBuiltInAudioPlayer) {
+                nowPlaying = null
+                val engineTracks = newTracks.map { qt ->
+                    AudioQueueTrack(
+                        file = qt.file,
+                        title = qt.title,
+                        album = qt.album,
+                        artist = qt.artist,
+                        durationMs = qt.durationMs,
+                        coverThumb = qt.coverThumb,
+                    )
+                }
+                audioEngine.playNext(engineTracks)
+                hasSavedAudioSession = true
+                message(
+                    if (newTracks.size == 1) "Playing \"${newTracks[0].title}\" next"
+                    else "Queued ${newTracks.size} tracks to play next",
+                )
+            } else {
+                addToPlaylist(targets, titleHint)
+            }
+        }
+    }
+
     fun addToPlaylist(
         targets: List<File>,
         titleHint: String? = null,
@@ -1591,6 +1782,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val newTracks = collectAudioTracks(targets)
             if (newTracks.isEmpty()) {
                 message("No audio tracks found")
+                return@launch
+            }
+            if (useBuiltInAudioPlayer) {
+                nowPlaying = null
+                val hadQueue = audioEngine.state.value.hasQueue
+                val engineTracks = newTracks.map { qt ->
+                    AudioQueueTrack(
+                        file = qt.file,
+                        title = qt.title,
+                        album = qt.album,
+                        artist = qt.artist,
+                        durationMs = qt.durationMs,
+                        coverThumb = qt.coverThumb,
+                    )
+                }
+                val nextTotal = audioEngine.state.value.tracks.size + engineTracks.size
+                audioEngine.addToQueueEnd(engineTracks)
+                hasSavedAudioSession = true
+                val addedMsg = when {
+                    !hadQueue && newTracks.size == 1 -> "Added \"${newTracks[0].title}\" to playlist"
+                    !hadQueue -> "Added ${newTracks.size} tracks to playlist"
+                    newTracks.size == 1 -> "Added 1 track to playlist ($nextTotal total)"
+                    else -> "Added ${newTracks.size} tracks to playlist ($nextTotal total)"
+                }
+                message(addedMsg)
                 return@launch
             }
             val cur = nowPlaying
@@ -2116,6 +2332,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadMedia(filter: MediaFilter, recent: Boolean) {
         if (!recent && filter == MediaFilter.AUDIO) {
             mediaItems = audioLibrary?.looseTracks ?: emptyList()
+            refreshSavedPlaylists()
             viewModelScope.launch {
                 audioLibraryLoading = true
                 mediaLoading = true

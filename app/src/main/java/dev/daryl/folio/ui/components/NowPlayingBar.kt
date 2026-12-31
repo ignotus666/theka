@@ -11,6 +11,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,15 +64,307 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.daryl.folio.audio.AudioPlayerState
 import dev.daryl.folio.data.FileCategory
 import dev.daryl.folio.ui.NowPlayingState
 import dev.daryl.folio.ui.t
 import kotlinx.coroutines.delay
+
+/**
+ * Movable mini Now Playing bar backed by Theka's built-in Media3 audio engine.
+ * Supports drag-anywhere positioning, scrub-to-seek directly on the progress bar,
+ * inline transport controls, and 1-tap maximise into [AudioPlayerScreen].
+ */
+@Composable
+fun BuiltInNowPlayingBar(
+    state: AudioPlayerState,
+    onMaximise: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onDismiss: () -> Unit,
+    onDragBy: (dx: Float, dy: Float) -> Unit = { _, _ -> },
+    onDragEnd: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val activeTrack = state.activeTrack ?: return
+    var isDragging by remember { mutableStateOf(false) }
+    var barWidthPx by remember { mutableIntStateOf(1) }
+
+    val durationMs = state.durationMs.takeIf { it > 0L } ?: activeTrack.durationMs
+    val rawFraction = if (durationMs > 0L) {
+        (state.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val animatedFraction by animateFloatAsState(
+        targetValue = rawFraction,
+        animationSpec = tween(durationMillis = 160),
+        label = "builtInTrackProgress",
+    )
+
+    val subtitle = when {
+        state.isPlaying -> activeTrack.artist?.takeIf { it.isNotBlank() }
+            ?: activeTrack.album.takeIf { it.isNotBlank() }
+            ?: t("Playing")
+        state.positionMs == 0L && !state.isStopped -> {
+            val countLabel = t(if (state.tracks.size == 1) "1 track" else "${state.tracks.size} tracks")
+            val alb = activeTrack.album.takeIf { it.isNotBlank() }
+            if (alb != null) "${t("Queued")} • $alb" else "${t("Queued")} • $countLabel"
+        }
+        else -> {
+            val alb = activeTrack.album.takeIf { it.isNotBlank() } ?: activeTrack.artist?.takeIf { it.isNotBlank() }
+            if (alb != null) "${t("Paused")} • $alb" else t("Paused")
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = if (isDragging) 10.dp else 6.dp,
+        shadowElevation = if (isDragging) 16.dp else 8.dp,
+        border = BorderStroke(
+            width = if (isDragging) 1.5.dp else 1.dp,
+            color = if (isDragging) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = {
+                        isDragging = false
+                        onDragEnd()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        onDragEnd()
+                    },
+                ) { change, dragAmount ->
+                    change.consume()
+                    onDragBy(dragAmount.x, dragAmount.y)
+                }
+            },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 7.dp),
+        ) {
+            // Subtle drag handle indicating the bar can be moved anywhere on screen
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(end = 6.dp, bottom = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .width(34.dp)
+                        .height(3.5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isDragging) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f),
+                        ),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Tap artwork/title area to maximise into full AudioPlayerScreen
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onMaximise)
+                        .padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CategoryBadge(FileCategory.AUDIO, size = 42.dp)
+                        if (activeTrack.coverThumb != null) {
+                            AsyncImage(
+                                model = activeTrack.coverThumb,
+                                contentDescription = activeTrack.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            activeTrack.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            EqualizerBars(playing = state.isPlaying)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.isPlaying) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                if (state.tracks.size > 1) {
+                    IconButton(onClick = onPrevious, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Rounded.SkipPrevious,
+                            contentDescription = t("Previous"),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = t(if (state.isPlaying) "Pause" else "Play"),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                if (state.tracks.size > 1) {
+                    IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Rounded.SkipNext,
+                            contentDescription = t("Next"),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = t("Close"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+
+            // Scrubbable track progress bar + timestamps + tappable playlist pill
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, end = 6.dp, top = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    formatTrackTime(state.positionMs),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(16.dp)
+                        .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
+                        .pointerInput(durationMs) {
+                            detectTapGestures { offset ->
+                                if (durationMs > 0L) {
+                                    val frac = (offset.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                                    onSeekTo((frac * durationMs).toLong())
+                                }
+                            }
+                        }
+                        .pointerInput(durationMs) {
+                            detectHorizontalDragGestures { change, _ ->
+                                change.consume()
+                                if (durationMs > 0L) {
+                                    val frac = (change.position.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                                    onSeekTo((frac * durationMs).toLong())
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    ) {
+                        if (animatedFraction > 0f) {
+                            Box(
+                                Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(animatedFraction)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (state.isPlaying) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    ),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    if (durationMs > 0L) formatTrackTime(durationMs) else "--:--",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                val posLabel = if (state.tracks.size > 1) {
+                    "${(state.currentIndex + 1).coerceIn(1, state.tracks.size)}/${state.tracks.size}"
+                } else "1"
+                Surface(
+                    onClick = onOpenQueue,
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = t("Playlist"),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            posLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -573,7 +868,7 @@ private fun PlaylistSheet(
     }
 }
 
-private fun formatTrackTime(ms: Long): String {
+fun formatTrackTime(ms: Long): String {
     val totalSec = (ms.coerceAtLeast(0L) / 1000L)
     val hours = totalSec / 3600L
     val mins = (totalSec % 3600L) / 60L

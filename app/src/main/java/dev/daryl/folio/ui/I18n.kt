@@ -107,6 +107,12 @@ object I18n {
         REGEX_BT_FALLBACK.matchEntire(en)?.let {
             return "No se pudo conectar directamente con Theka en «${it.groupValues[1]}». ¿Enviar usando Bluetooth estándar (funciona con cualquier PC o teléfono)?"
         }
+        REGEX_PLAYING_NEXT.matchEntire(en)?.let { return "Reproduciendo «${it.groupValues[1]}» a continuación" }
+        REGEX_QUEUED_NEXT_MANY.matchEntire(en)?.let { return "${it.groupValues[1]} pistas en cola para reproducir a continuación" }
+        REGEX_SAVED_PLAYLIST.matchEntire(en)?.let { return "Lista «${it.groupValues[1]}» guardada" }
+        REGEX_RENAMED_PLAYLIST.matchEntire(en)?.let { return "Lista renombrada a «${it.groupValues[1]}»" }
+        REGEX_DELETED_PLAYLIST.matchEntire(en)?.let { return "Lista «${it.groupValues[1]}» borrada" }
+        REGEX_SAVED_EQ_PRESET.matchEntire(en)?.let { return "Preajuste «${it.groupValues[1]}» guardado" }
         return en
     }
 
@@ -147,6 +153,12 @@ object I18n {
     private val REGEX_ADDED_ONE_TOTAL = Regex("""^Added 1 track to playlist \((\d+) total\)$""")
     private val REGEX_ADDED_MANY_TOTAL = Regex("""^Added (\d+) tracks to playlist \((\d+) total\)$""")
     private val REGEX_BT_FALLBACK = Regex("""^Couldn't connect directly to Theka on "(.+)"\. Send using standard Bluetooth instead \(works with any PC or phone\)\?$""")
+    private val REGEX_PLAYING_NEXT = Regex("""^Playing "(.+)" next$""")
+    private val REGEX_QUEUED_NEXT_MANY = Regex("""^Queued (\d+) tracks to play next$""")
+    private val REGEX_SAVED_PLAYLIST = Regex("""^Saved playlist "(.+)"$""")
+    private val REGEX_RENAMED_PLAYLIST = Regex("""^Renamed playlist to "(.+)"$""")
+    private val REGEX_DELETED_PLAYLIST = Regex("""^Deleted playlist "(.+)"$""")
+    private val REGEX_SAVED_EQ_PRESET = Regex("""^Saved EQ preset "(.+)"$""")
 
     private val ES_EXACT: Map<String, String> = mapOf(
         // App & Navigation
@@ -265,8 +277,83 @@ object I18n {
         "Edit" to "Editar",
         "Play" to "Reproducir",
         "Play all" to "Reproducir todo",
+        "Play next" to "Reproducir siguiente",
         "Add to playlist" to "Añadir a la lista",
         "Playlist" to "Lista de reproducción",
+        "Playlists" to "Listas",
+        "Player" to "Reproductor",
+        "Equaliser" to "Ecualizador",
+        "Minimise" to "Minimizar",
+        "Stop" to "Detener",
+        "Shuffle" to "Aleatorio",
+        "Loop" to "Repetir",
+        "Lyrics" to "Letra",
+        "Track info" to "Info de la pista",
+        "Loading lyrics…" to "Cargando letra…",
+        "No lyrics found" to "No se encontró letra",
+        "Supports embedded lyrics tags and matching .lrc files." to "Admite etiquetas de letra incrustadas y archivos .lrc.",
+        "Nothing playing" to "Nada en reproducción",
+        "Play an album, audio file, or saved playlist to start listening." to "Reproduce un álbum, archivo de audio o lista guardada para empezar.",
+        "Resume last session" to "Reanudar última sesión",
+        "Continue where you left off" to "Continuar donde lo dejaste",
+        "Current playlist" to "Lista actual",
+        "Saved playlists" to "Listas guardadas",
+        "Save playlist" to "Guardar lista",
+        "Rename playlist" to "Renombrar lista",
+        "Saved as a portable .m3u8 playlist in Music/Playlists." to "Guardada como lista .m3u8 portátil en Music/Playlists.",
+        "Queue is empty. Use Play or Add to playlist on any album or track." to "La cola está vacía. Usa Reproducir o Añadir a la lista en cualquier álbum o pista.",
+        "No saved playlists yet. Tap Save above to save the current queue as a portable .m3u8 file." to "Aún no hay listas guardadas. Pulsa Guardar arriba para guardar la cola actual como archivo .m3u8 portátil.",
+        "Move up" to "Subir",
+        "Move down" to "Bajar",
+        "Playlist is empty" to "La lista está vacía",
+        "Couldn't save playlist" to "No se pudo guardar la lista",
+        "Couldn't rename playlist" to "No se pudo renombrar la lista",
+        "12-band graphic equaliser" to "Ecualizador gráfico de 12 bandas",
+        "12-band equaliser & sound" to "Ecualizador de 12 bandas y sonido",
+        "Presets, pre-amp, limiter, ReplayGain & crossfade" to "Preajustes, preamplificador, limitador, ReplayGain y fundido",
+        "Audio & Playback" to "Audio y reproducción",
+        "Built-in audio player" to "Reproductor de audio integrado",
+        "Play audio inside Theka with 12-band equaliser and gapless playlists (turn off to use an external player like VLC)" to
+            "Reproduce audio dentro de Theka con ecualizador de 12 bandas y listas sin pausas (desactívalo para usar un reproductor externo como VLC)",
+        "Save preset" to "Guardar preajuste",
+        "Save EQ preset" to "Guardar preajuste EQ",
+        "Reset flat" to "Plano",
+        "Flat" to "Plano",
+        "Bass Boost" to "Refuerzo de graves",
+        "Rock" to "Rock",
+        "Pop" to "Pop",
+        "Jazz" to "Jazz",
+        "Classical" to "Clásica",
+        "Vocal / Podcast" to "Voz / Pódcast",
+        "Acoustic" to "Acústico",
+        "Electronic" to "Electrónica",
+        "Treble Boost" to "Refuerzo de agudos",
+        "Drag any band (-12 to +12 dB) • Double-tap a band to reset to 0 dB" to
+            "Arrastra cualquier banda (-12 a +12 dB) • Doble toque para volver a 0 dB",
+        "Pre-amp" to "Preamplificador",
+        "Anti-clipping limiter" to "Limitador anticlipping",
+        "Prevents distortion when boosting bass or treble" to "Evita distorsión al realzar graves o agudos",
+        "ReplayGain normalisation" to "Normalización ReplayGain",
+        "Balances loudness across tracks using ReplayGain tags" to "Equilibra el volumen entre pistas mediante etiquetas ReplayGain",
+        "Crossfade" to "Fundido encadenado",
+        "Gapless (0s)" to "Sin pausa (0 s)",
+        "Stereo balance" to "Balance estéreo",
+        "Centre" to "Centro",
+        "Mono audio" to "Audio mono",
+        "Combine left and right channels (handy for a single earbud)" to "Combina los canales izquierdo y derecho (útil con un solo auricular)",
+        "Playback speed" to "Velocidad de reproducción",
+        "Normal" to "Normal",
+        "Sleep timer" to "Temporizador",
+        "Remaining" to "Restante",
+        "minutes" to "minutos",
+        "End of current track" to "Al final de la pista actual",
+        "End of track" to "Fin de pista",
+        "End of playlist" to "Fin de lista",
+        "Turn off" to "Desactivar",
+        "Artist" to "Artista",
+        "Album" to "Álbum",
+        "Channels" to "Canales",
+        "File" to "Archivo",
         "Queued" to "En cola",
         "Queued next" to "Siguiente en cola",
         "Open player" to "Abrir reproductor",

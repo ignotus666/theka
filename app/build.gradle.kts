@@ -95,6 +95,11 @@ dependencies {
     implementation("org.tukaani:xz:1.10")
     implementation("com.github.junrar:junrar:7.5.5")
 
+    // Built-in audio player (gapless playback, MediaSession lock-screen/BT controls, custom DSP AudioProcessor)
+    val media3Version = "1.6.1"
+    implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-session:$media3Version")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 

@@ -49,8 +49,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -103,6 +108,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.daryl.folio.audio.SavedPlaylist
 import dev.daryl.folio.data.AudioAlbumFolder
 import dev.daryl.folio.data.AudioLibrary
 import dev.daryl.folio.data.FileCategory
@@ -124,6 +130,7 @@ import dev.daryl.folio.ui.components.ListFastScrollbar
 import dev.daryl.folio.ui.components.NewDocumentDialog
 import dev.daryl.folio.ui.components.SelectionBottomBar
 import dev.daryl.folio.ui.components.SelectionTopBar
+import dev.daryl.folio.ui.components.TextInputDialog
 import dev.daryl.folio.ui.components.effectiveGridColumns
 import dev.daryl.folio.ui.components.formatDate
 import dev.daryl.folio.ui.components.formatSize
@@ -243,6 +250,9 @@ fun MediaScreen(
                     onPlay = if (canPlaySelection) {
                         { vm.playAudioTargets(context, selItems.map { it.file }, titleHint = selItems.singleOrNull()?.name) }
                     } else null,
+                    onPlayNext = if (canPlaySelection) {
+                        { vm.playNextAudioTargets(selItems.map { it.file }, titleHint = selItems.singleOrNull()?.name) }
+                    } else null,
                     onAddToPlaylist = if (canPlaySelection) {
                         { vm.addToPlaylist(selItems.map { it.file }, titleHint = selItems.singleOrNull()?.name) }
                     } else null,
@@ -333,7 +343,7 @@ fun MediaScreen(
                         LaunchedEffect(topKey, headerHeightPx > 0) {
                             if (!userScrolled) listState.scrollToItem(0, 0)
                         }
-                        val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
+                        val nowPlayingPad = if (vm.hasActiveAudioBar && !selectionMode) 96.dp else 0.dp
                         LazyColumn(
                             state = listState,
                             contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad),
@@ -388,7 +398,7 @@ fun MediaScreen(
                                     onColumnsChange = { vm.updateRecentSectionColumns(categoryKey, it) },
                                 ),
                         ) {
-                            val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
+                            val nowPlayingPad = if (vm.hasActiveAudioBar && !selectionMode) 96.dp else 0.dp
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(effectiveCols),
                                 state = gridState,
@@ -479,7 +489,7 @@ fun MediaScreen(
                                     } else false
                                 },
                         ) {
-                            val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
+                            val nowPlayingPad = if (vm.hasActiveAudioBar && !selectionMode) 96.dp else 0.dp
                             LazyColumn(
                                 state = listState,
                                 contentPadding = PaddingValues(
@@ -727,6 +737,9 @@ private fun AudioLibraryPage(
 ) {
     val context = LocalContext.current
     val showSectionHeaders = library.albums.isNotEmpty() && library.looseTracks.isNotEmpty()
+    val savedPlaylists = vm.savedPlaylists
+    val showResumeBanner = vm.useBuiltInAudioPlayer && !vm.hasActiveAudioBar && vm.hasSavedAudioSession
+    var renamePlaylistTarget by remember { mutableStateOf<SavedPlaylist?>(null) }
     val topKey = library.albums.firstOrNull()?.folder?.absolutePath ?: library.looseTracks.firstOrNull()?.path
 
     if (vm.recentViewMode == ViewMode.LIST) {
@@ -738,21 +751,46 @@ private fun AudioLibraryPage(
         LaunchedEffect(topKey, headerMeasured) {
             if (!userScrolled) listState.scrollToItem(0, 0)
         }
-        val totalEntries = library.albums.size + library.looseTracks.size + if (showSectionHeaders) 2 else 0
-        val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
+        val totalEntries = library.albums.size + library.looseTracks.size +
+            (if (showSectionHeaders) 2 else 0) +
+            (if (savedPlaylists.isNotEmpty()) 1 else 0) +
+            (if (showResumeBanner) 1 else 0)
+        val nowPlayingPad = if (vm.hasActiveAudioBar && !selectionMode) 96.dp else 0.dp
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = bottomPadding + 24.dp + nowPlayingPad),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (showSectionHeaders) {
-                item(key = "h_albums") {
-                    Text(
-                        t("Albums"),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 4.dp),
+            if (showResumeBanner) {
+                item(key = "resume_banner") {
+                    ResumeAudioSessionCard(
+                        onResume = vm::resumeSavedAudioSession,
+                        onOpenEq = { vm.openAudioPlayer(2) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
+                }
+            }
+            if (savedPlaylists.isNotEmpty()) {
+                item(key = "saved_playlists_strip") {
+                    SavedPlaylistsStrip(
+                        playlists = savedPlaylists,
+                        onPlay = { vm.loadSavedPlaylist(context, it, autoPlay = true) },
+                        onQueue = { vm.loadSavedPlaylist(context, it, autoPlay = false) },
+                        onRename = { renamePlaylistTarget = it },
+                        onDelete = vm::deleteSavedPlaylist,
+                    )
+                }
+            }
+            if (showSectionHeaders || savedPlaylists.isNotEmpty()) {
+                if (library.albums.isNotEmpty()) {
+                    item(key = "h_albums") {
+                        Text(
+                            t("Albums"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 4.dp),
+                        )
+                    }
                 }
             }
             items(library.albums, key = { "alb_${it.folder.absolutePath}" }) { album ->
@@ -826,7 +864,7 @@ private fun AudioLibraryPage(
                     onColumnsChange = { vm.updateRecentSectionColumns(categoryKey, it) },
                 ),
         ) {
-            val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
+            val nowPlayingPad = if (vm.hasActiveAudioBar && !selectionMode) 96.dp else 0.dp
             LazyVerticalGrid(
                 columns = GridCells.Fixed(effectiveCols),
                 state = gridState,
@@ -840,7 +878,27 @@ private fun AudioLibraryPage(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (showSectionHeaders) {
+                if (showResumeBanner) {
+                    item(key = "resume_banner", span = { GridItemSpan(maxLineSpan) }) {
+                        ResumeAudioSessionCard(
+                            onResume = vm::resumeSavedAudioSession,
+                            onOpenEq = { vm.openAudioPlayer(2) },
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                if (savedPlaylists.isNotEmpty()) {
+                    item(key = "saved_playlists_strip", span = { GridItemSpan(maxLineSpan) }) {
+                        SavedPlaylistsStrip(
+                            playlists = savedPlaylists,
+                            onPlay = { vm.loadSavedPlaylist(context, it, autoPlay = true) },
+                            onQueue = { vm.loadSavedPlaylist(context, it, autoPlay = false) },
+                            onRename = { renamePlaylistTarget = it },
+                            onDelete = vm::deleteSavedPlaylist,
+                        )
+                    }
+                }
+                if ((showSectionHeaders || savedPlaylists.isNotEmpty()) && library.albums.isNotEmpty()) {
                     item(key = "h_albums", span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             t("Albums"),
@@ -900,6 +958,160 @@ private fun AudioLibraryPage(
                     itemCount = totalGridItems,
                     columns = effectiveCols,
                 )
+            }
+        }
+    }
+
+    renamePlaylistTarget?.let { target ->
+        TextInputDialog(
+            title = t("Rename playlist"),
+            initial = target.name,
+            confirmLabel = t("Rename"),
+            icon = Icons.Rounded.DriveFileRenameOutline,
+            onConfirm = { newName ->
+                renamePlaylistTarget = null
+                vm.renameSavedPlaylist(target, newName)
+            },
+            onDismiss = { renamePlaylistTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun ResumeAudioSessionCard(
+    onResume: () -> Unit,
+    onOpenEq: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onResume,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    t("Resume last session"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    t("Continue where you left off"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
+                )
+            }
+            IconButton(onClick = onOpenEq) {
+                Icon(
+                    Icons.Rounded.GraphicEq,
+                    contentDescription = t("Equaliser"),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedPlaylistsStrip(
+    playlists: List<SavedPlaylist>,
+    onPlay: (SavedPlaylist) -> Unit,
+    onQueue: (SavedPlaylist) -> Unit,
+    onRename: (SavedPlaylist) -> Unit,
+    onDelete: (SavedPlaylist) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Text(
+            t("Playlists"),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 6.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(playlists, key = { it.file.absolutePath }) { pl ->
+                var menu by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = { onPlay(pl) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.width(184.dp),
+                ) {
+                    Row(
+                        Modifier.padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                            if (pl.coverThumb != null) {
+                                AsyncImage(
+                                    model = pl.coverThumb,
+                                    contentDescription = pl.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                pl.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                t(if (pl.trackCount == 1) "1 track" else "${pl.trackCount} tracks"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.MoreVert, t("More"), modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(t("Play")) },
+                                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                                    onClick = { menu = false; onPlay(pl) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(t("Add to playlist")) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                                    onClick = { menu = false; onQueue(pl) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(t("Rename")) },
+                                    leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) },
+                                    onClick = { menu = false; onRename(pl) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(t("Delete"), color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { menu = false; onDelete(pl) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

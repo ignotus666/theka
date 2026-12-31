@@ -1,6 +1,6 @@
 # Theka
 
-A fast, ad-free, tracker-free Android **gallery, file manager, photo & document editor, encrypted Safe Vault, and local LAN file transfer** app built with Kotlin and Jetpack Compose.
+A fast, ad-free, tracker-free Android **gallery, file manager, built-in audio player with 12-band equaliser, photo & document editor, encrypted Safe Vault, and local LAN / Bluetooth file transfer** app built with Kotlin and Jetpack Compose.
 
 > **100% local & private** — no ads, no analytics, no cloud accounts. Network access is used strictly on your local Wi-Fi when you explicitly start **Wi-Fi Transfer** or the **FTP Server**.
 
@@ -30,10 +30,12 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 - **Smooth Navigation**: Mode-isolated sideways swiping across category pills, auto-scrolling pill strip, translucent floating header, and a smooth fast-scrollbar.
 - **Favourites & 30-Day Recycle Bin**: Star files into Favourites (with multi-select Unfavourite), or move deleted items to a 30-day Bin with thumbnail previews.
 
-### Audio Library & Album Playback
-- **Album Cover Grouping**: In the **Audio** section, folders with cover artwork (external cover images such as `cover.jpg` / `folder.jpg` or embedded track artwork) are grouped into **Albums** showing cover art and track counts, while loose audio files remain listed individually under **Tracks**.
-- **1-Tap Album Playback & Add to Playlist**: Play an entire album—or multiple selected albums or tracks—directly in your preferred external player (such as **VLC**, Poweramp, Musicolet, or Foobar2000) via an auto-generated UTF-8 `.m3u8` playlist (with multi-file fallback). Use **Add to playlist** from the selection bar, any audio file or album's `⋮` menu, or an audio folder's top menu to build a queue before playing or append albums and tracks to the end of the active playlist without interrupting the current song. Playlists follow each folder's saved sort order and include multi-disc subfolders (e.g. `Disc 1`, `Disc 2`).
-- **Floating Now Playing Bar**: While audio is playing or queued in Theka, a movable, draggable bar appears on browsing screens showing cover artwork, the **current track title**, **album name**, animated equaliser bars, and a **live track progress bar** with elapsed/total time. Drag the bar anywhere on screen so it never blocks files, use the inline **Previous / Play–Pause / Next** controls, tap the **Playlist (`≡`)** badge to inspect, jump to, or remove queued tracks, or tap the bar to jump straight into your media player—requiring no extra permissions.
+### Built-in Audio Player & Album Library
+- **Album Cover Grouping & Saved Playlists**: In the **Audio** section, folders with cover artwork (external cover images such as `cover.jpg` / `folder.jpg` or embedded track artwork) are grouped into **Albums** with cover art and track counts, loose files are listed under **Tracks**, and saved `.m3u8` playlists appear at the top for 1-tap playback alongside a **Resume last session** shortcut.
+- **Native Gapless Playback (Media3 ExoPlayer)**: Plays **MP3, FLAC (incl. 24-bit Hi-Res), WAV, OGG Vorbis, Opus, AAC/M4A, AIFF, and Matroska/WebM** directly inside Theka with true gapless transitions, lock-screen & Bluetooth/car-stereo `MediaSession` controls, audio focus handling, and auto-pause on headphone disconnect. *(Optional toggle in **Settings → Audio & Playback** to hand off to an external player like VLC instead.)*
+- **Movable Mini Now Playing Bar**: Starts compact on browsing screens with artwork, live track title, animated equaliser bars, **scrubbable progress bar**, inline **Previous / Play–Pause / Next** controls, and a **Playlist (`≡`)** badge. Drag the bar anywhere on screen so it never blocks files, or tap it to maximise into the full player.
+- **Maximised Player, Queue & Portable Playlists**: Full controls (**Play, Pause, Stop, Shuffle, Repeat Off/All/One, Previous/Next, ±15 s jump, playback speed `0.5×–2.0×`, sleep timer with gentle fade-out**), live synced **`.lrc` & embedded lyrics viewer**, technical format info (`FLAC • 24-bit • 96 kHz`), **Play next** & **Add to playlist**, reorderable queue, and portable **`.m3u8` playlist saving** to `Music/Playlists`.
+- **12-Band Graphic Equaliser & DSP Sound Engine**: Pure-Kotlin real-time **12-band EQ** (`32 Hz` to `16 kHz`, `-12` to `+12 dB`) with 10 built-in presets (*Flat*, *Bass Boost*, *Rock*, *Pop*, *Jazz*, *Classical*, *Vocal / Podcast*, *Acoustic*, *Electronic*, *Treble Boost*), **save/delete custom presets**, **pre-amp slider**, **soft anti-clipping limiter**, **ReplayGain** loudness normalisation, **crossfade** (`Gapless` or `1–5 s`), **stereo balance**, and **mono downmix**.
 
 ### File Manager
 - **Side-Drawer File Tree**: Swipe from the left edge to browse Internal Storage, SD cards, and USB OTG volumes, plus pinned folders.
@@ -112,6 +114,7 @@ The release build automatically copies the signed APK to `dist/Theka-2.0.apk`.
 | `USE_BIOMETRIC` | Optional fingerprint/biometric unlock for Safe Vault |
 | `INTERNET`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `WAKE_LOCK` | Local-only Wi-Fi Transfer HTTP server, FTP server, and `theka.local` mDNS responder (only active while those screens are open) |
 | `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE` *(or legacy `BLUETOOTH` / `BLUETOOTH_ADMIN` on Android 8–11)* | Optional Bluetooth file transfer (listing paired devices, discoverability, and direct Theka-to-Theka transfers while the Bluetooth Transfer screen is open) |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS` | Built-in audio player background playback and lock-screen / notification shade media controls |
 
 ---
 

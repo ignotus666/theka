@@ -66,6 +66,10 @@ fun FileDialogs(state: FileDialogState, vm: MainViewModel, showInFolder: Boolean
                 state.sheetItem = null
                 when (action) {
                     FileAction.PLAY_ALL -> vm.playAudioTargets(context, listOf(item.file), titleHint = item.name)
+                    FileAction.PLAY_NEXT -> vm.playNextAudioTargets(
+                        listOf(item.file),
+                        titleHint = if (item.isDirectory) item.name else item.file.nameWithoutExtension.ifEmpty { item.name },
+                    )
                     FileAction.ADD_TO_PLAYLIST -> vm.addToPlaylist(
                         listOf(item.file),
                         titleHint = if (item.isDirectory) item.name else item.file.nameWithoutExtension.ifEmpty { item.name },

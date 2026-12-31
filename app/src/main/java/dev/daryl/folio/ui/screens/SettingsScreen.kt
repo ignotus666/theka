@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -304,6 +305,28 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState) {
                         subtitle = manageFoldersSubtitle,
                         onClick = { vm.openManageFolders() },
                     )
+                }
+            }
+
+            // ---- Audio & Playback -------------------------------------------------------------
+            item { SettingsSectionTitle(t("Audio & Playback")) }
+            item {
+                SettingsCard {
+                    SettingSwitch(
+                        title = t("Built-in audio player"),
+                        subtitle = t("Play audio inside Theka with 12-band equaliser and gapless playlists (turn off to use an external player like VLC)"),
+                        checked = vm.useBuiltInAudioPlayer,
+                        onCheckedChange = { vm.toggleUseBuiltInAudioPlayer() },
+                    )
+                    if (vm.useBuiltInAudioPlayer) {
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        SettingsNavRow(
+                            icon = Icons.Rounded.GraphicEq,
+                            title = t("12-band equaliser & sound"),
+                            subtitle = t("Presets, pre-amp, limiter, ReplayGain & crossfade"),
+                            onClick = { vm.openAudioPlayer(initialTab = 2) },
+                        )
+                    }
                 }
             }
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -93,6 +94,7 @@ fun SelectionBottomBar(
     allFavorites: Boolean = false,
     inFavoritesView: Boolean = false,
     onPlay: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     onWifiSend: (() -> Unit)? = null,
     onBluetoothSend: (() -> Unit)? = null,
@@ -181,6 +183,13 @@ fun SelectionBottomBar(
                             text = { Text(t("Add to playlist")) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                             onClick = { onAddToPlaylist(); moreMenu = false },
+                        )
+                    }
+                    if (onPlayNext != null) {
+                        DropdownMenuItem(
+                            text = { Text(t("Play next")) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+                            onClick = { onPlayNext(); moreMenu = false },
                         )
                     }
                     if (showPlayAndQueueBar) {

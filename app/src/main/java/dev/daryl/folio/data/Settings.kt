@@ -224,4 +224,89 @@ class Settings(context: Context) {
     var nowPlayingYFraction: Float
         get() = prefs.getFloat("now_playing_y_frac", 1f).coerceIn(0f, 1f)
         set(v) = prefs.edit().putFloat("now_playing_y_frac", v.coerceIn(0f, 1f)).apply()
+
+    // ---- Built-in Audio Player & 12-Band Equaliser ----------------------------------------
+
+    var useBuiltInAudioPlayer: Boolean
+        get() = prefs.getBoolean("use_builtin_audio_player", true)
+        set(v) = prefs.edit().putBoolean("use_builtin_audio_player", v).apply()
+
+    var audioShuffle: Boolean
+        get() = prefs.getBoolean("audio_shuffle", false)
+        set(v) = prefs.edit().putBoolean("audio_shuffle", v).apply()
+
+    var audioRepeatMode: String
+        get() = prefs.getString("audio_repeat_mode", "OFF") ?: "OFF"
+        set(v) = prefs.edit().putString("audio_repeat_mode", v).apply()
+
+    var audioPlaybackSpeed: Float
+        get() = prefs.getFloat("audio_playback_speed", 1.0f).coerceIn(0.5f, 2.0f)
+        set(v) = prefs.edit().putFloat("audio_playback_speed", v.coerceIn(0.5f, 2.0f)).apply()
+
+    var audioCrossfadeSec: Int
+        get() = prefs.getInt("audio_crossfade_sec", 0).coerceIn(0, 5)
+        set(v) = prefs.edit().putInt("audio_crossfade_sec", v.coerceIn(0, 5)).apply()
+
+    var audioReplayGain: Boolean
+        get() = prefs.getBoolean("audio_replay_gain", true)
+        set(v) = prefs.edit().putBoolean("audio_replay_gain", v).apply()
+
+    var eqEnabled: Boolean
+        get() = prefs.getBoolean("eq_enabled", false)
+        set(v) = prefs.edit().putBoolean("eq_enabled", v).apply()
+
+    var eqBandGainsDb: List<Float>
+        get() {
+            val raw = prefs.getString("eq_band_gains", null) ?: return List(12) { 0f }
+            val parsed = raw.split(",").mapNotNull { it.toFloatOrNull()?.coerceIn(-12f, 12f) }
+            return if (parsed.size == 12) parsed else List(12) { 0f }
+        }
+        set(v) {
+            val encoded = v.take(12).joinToString(",") { "%.1f".format(java.util.Locale.US, it.coerceIn(-12f, 12f)) }
+            prefs.edit().putString("eq_band_gains", encoded).apply()
+        }
+
+    var eqPreampDb: Float
+        get() = prefs.getFloat("eq_preamp_db", 0f).coerceIn(-12f, 12f)
+        set(v) = prefs.edit().putFloat("eq_preamp_db", v.coerceIn(-12f, 12f)).apply()
+
+    var eqPresetName: String
+        get() = prefs.getString("eq_preset_name", "Flat") ?: "Flat"
+        set(v) = prefs.edit().putString("eq_preset_name", v).apply()
+
+    var eqCustomPresets: String
+        get() = prefs.getString("eq_custom_presets", "") ?: ""
+        set(v) = prefs.edit().putString("eq_custom_presets", v).apply()
+
+    var eqLimiterEnabled: Boolean
+        get() = prefs.getBoolean("eq_limiter_enabled", true)
+        set(v) = prefs.edit().putBoolean("eq_limiter_enabled", v).apply()
+
+    var audioBalance: Float
+        get() = prefs.getFloat("audio_balance", 0f).coerceIn(-1f, 1f)
+        set(v) = prefs.edit().putFloat("audio_balance", v.coerceIn(-1f, 1f)).apply()
+
+    var audioMono: Boolean
+        get() = prefs.getBoolean("audio_mono", false)
+        set(v) = prefs.edit().putBoolean("audio_mono", v).apply()
+
+    val savedAudioQueuePaths: List<String>
+        get() = prefs.getString("saved_audio_queue", "")
+            ?.split("\n")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+
+    val savedAudioIndex: Int
+        get() = prefs.getInt("saved_audio_index", 0).coerceAtLeast(0)
+
+    val savedAudioPositionMs: Long
+        get() = prefs.getLong("saved_audio_position_ms", 0L).coerceAtLeast(0L)
+
+    fun saveAudioSession(paths: List<String>, index: Int, positionMs: Long) {
+        prefs.edit()
+            .putString("saved_audio_queue", paths.take(500).joinToString("\n"))
+            .putInt("saved_audio_index", index.coerceAtLeast(0))
+            .putLong("saved_audio_position_ms", positionMs.coerceAtLeast(0L))
+            .apply()
+    }
 }

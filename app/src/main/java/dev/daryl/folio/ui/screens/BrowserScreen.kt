@@ -160,6 +160,9 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                     onPlay = if (canPlaySelection) {
                         { vm.playAudioTargets(context, selItems.map { it.file }, titleHint = dir.name) }
                     } else null,
+                    onPlayNext = if (canPlaySelection) {
+                        { vm.playNextAudioTargets(selItems.map { it.file }, titleHint = dir.name) }
+                    } else null,
                     onAddToPlaylist = if (canPlaySelection) {
                         { vm.addToPlaylist(selItems.map { it.file }, titleHint = dir.name) }
                     } else null,
@@ -201,7 +204,7 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                             val state = rememberLazyListState(vm.scrollFor(dir))
                             DisposableEffect(Unit) { onDispose { vm.saveScroll(dir, state.firstVisibleItemIndex) } }
                             Box(Modifier.fillMaxSize()) {
-                                val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
+                                val nowPlayingPad = if (vm.hasActiveAudioBar && !selectionMode) 96.dp else 0.dp
                                 LazyColumn(
                                     state = state,
                                     contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad),
@@ -245,7 +248,7 @@ fun BrowserScreen(vm: MainViewModel, screen: Screen.Browser, dialogs: FileDialog
                                         onColumnsChange = { vm.updateFolderGridColumns(dir, it) },
                                     ),
                             ) {
-                                val nowPlayingPad = if (vm.nowPlaying != null && !selectionMode) 96.dp else 0.dp
+                                val nowPlayingPad = if (vm.hasActiveAudioBar && !selectionMode) 96.dp else 0.dp
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(effectiveCols),
                                     state = state,

@@ -70,12 +70,14 @@ import dev.daryl.folio.data.ThemeMode
 import dev.daryl.folio.ui.I18n
 import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.Screen
+import dev.daryl.folio.ui.components.BuiltInNowPlayingBar
 import dev.daryl.folio.ui.components.FileDialogs
 import dev.daryl.folio.ui.components.FileTreeDrawer
 import dev.daryl.folio.ui.components.NowPlayingBar
 import dev.daryl.folio.ui.components.ProgressDialog
 import dev.daryl.folio.ui.components.rememberFileDialogState
 import dev.daryl.folio.ui.screens.ArchiveBrowserScreen
+import dev.daryl.folio.ui.screens.AudioPlayerScreen
 import dev.daryl.folio.ui.screens.BluetoothTransferScreen
 import dev.daryl.folio.ui.screens.BrowserScreen
 import dev.daryl.folio.ui.screens.CollageScreen
@@ -110,6 +112,19 @@ class MainActivity : ComponentActivity() {
     private val legacyPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { checkPermission() }
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Media playback works regardless; notification shows if granted */ }
+    private var askedNotificationPermission = false
+
+    fun requestNotificationPermissionIfNeeded() {
+        if (askedNotificationPermission || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askedNotificationPermission = true
+            runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("folio", Context.MODE_PRIVATE)
@@ -197,7 +212,12 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
             intent.removeExtra(EXTRA_WIFI_SHARE_PATHS)
+            intent.removeExtra(EXTRA_OPEN_AUDIO_PLAYER)
             return
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_AUDIO_PLAYER, false)) {
+            intent.removeExtra(EXTRA_OPEN_AUDIO_PLAYER)
+            vm.openAudioPlayer(0)
         }
         val paths = intent.getStringArrayListExtra(EXTRA_WIFI_SHARE_PATHS) ?: return
         intent.removeExtra(EXTRA_WIFI_SHARE_PATHS)
@@ -246,6 +266,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_WIFI_SHARE_PATHS = "extra_wifi_share_paths"
+        const val EXTRA_OPEN_AUDIO_PLAYER = "extra_open_audio_player"
     }
 }
 
@@ -254,11 +275,17 @@ private fun App(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val dialogs = rememberFileDialogState()
     val operation by vm.operation.collectAsStateWithLifecycle()
+    val builtInAudio by vm.audioPlayerState.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var nowPlayingBounds by remember { mutableStateOf<Rect?>(null) }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(builtInAudio.isPlaying) {
+        if (builtInAudio.isPlaying) {
+            (ctx as? MainActivity)?.requestNotificationPermissionIfNeeded()
+        }
+    }
     LaunchedEffect(Unit) {
         var dismissJob: kotlinx.coroutines.Job? = null
         vm.messages.collect { msg ->
@@ -463,18 +490,31 @@ private fun App(vm: MainViewModel) {
                     is Screen.WifiTransfer -> WifiTransferScreen(vm, screen)
                     is Screen.FtpServer -> FtpServerScreen(vm, screen)
                     is Screen.BluetoothTransfer -> BluetoothTransferScreen(vm, screen)
+                    is Screen.AudioPlayer -> AudioPlayerScreen(vm, screen, snackbar)
                     is Screen.PickDestination -> PickDestinationScreen(vm, screen, snackbar)
                 }
             }
 
+            val showBuiltInBar = vm.useBuiltInAudioPlayer && builtInAudio.hasQueue
             val playingState = vm.nowPlaying
-            val showNowPlaying = playingState != null &&
+            val showNowPlaying = (showBuiltInBar || playingState != null) &&
                 vm.selection.isEmpty() &&
                 (vm.screen is Screen.Gallery || vm.screen is Screen.Media || vm.screen is Screen.Browser || vm.screen is Screen.GlobalSearch)
             LaunchedEffect(showNowPlaying) {
                 if (!showNowPlaying) nowPlayingBounds = null
             }
             val dragRange = remember { IntArray(2) }
+            val onDragBarBy: (Float, Float) -> Unit = { dx, dy ->
+                val rX = dragRange[0]
+                val rY = dragRange[1]
+                val nextX = if (rX > 0) {
+                    (vm.nowPlayingXFraction * rX + dx) / rX.toFloat()
+                } else vm.nowPlayingXFraction
+                val nextY = if (rY > 0) {
+                    (vm.nowPlayingYFraction * rY + dy) / rY.toFloat()
+                } else vm.nowPlayingYFraction
+                vm.updateNowPlayingPosition(nextX, nextY)
+            }
             Layout(
                 content = {
                     AnimatedVisibility(
@@ -487,29 +527,34 @@ private fun App(vm: MainViewModel) {
                                 nowPlayingBounds = if (showNowPlaying) coords.boundsInRoot() else null
                             },
                     ) {
-                        playingState?.let { state ->
-                            NowPlayingBar(
-                                state = state,
-                                onOpenPlayer = { vm.openMediaPlayer(ctx) },
-                                onPlayPause = { vm.toggleMediaPlayPause(ctx) },
-                                onPrevious = { vm.mediaSkipPrevious(ctx) },
-                                onNext = { vm.mediaSkipNext(ctx) },
-                                onPlayTrackIndex = { idx -> vm.playFromPlaylistIndex(ctx, idx) },
-                                onRemoveTrack = vm::removeFromPlaylist,
-                                onDismiss = vm::dismissNowPlaying,
-                                onDragBy = { dx, dy ->
-                                    val rX = dragRange[0]
-                                    val rY = dragRange[1]
-                                    val nextX = if (rX > 0) {
-                                        (vm.nowPlayingXFraction * rX + dx) / rX.toFloat()
-                                    } else vm.nowPlayingXFraction
-                                    val nextY = if (rY > 0) {
-                                        (vm.nowPlayingYFraction * rY + dy) / rY.toFloat()
-                                    } else vm.nowPlayingYFraction
-                                    vm.updateNowPlayingPosition(nextX, nextY)
-                                },
+                        if (showBuiltInBar) {
+                            BuiltInNowPlayingBar(
+                                state = builtInAudio,
+                                onMaximise = { vm.openAudioPlayer(0) },
+                                onOpenQueue = { vm.openAudioPlayer(1) },
+                                onPlayPause = vm.audioEngine::togglePlayPause,
+                                onPrevious = vm.audioEngine::skipPrevious,
+                                onNext = vm.audioEngine::skipNext,
+                                onSeekTo = vm.audioEngine::seekTo,
+                                onDismiss = vm.audioEngine::clearQueue,
+                                onDragBy = onDragBarBy,
                                 onDragEnd = vm::saveNowPlayingPosition,
                             )
+                        } else {
+                            playingState?.let { state ->
+                                NowPlayingBar(
+                                    state = state,
+                                    onOpenPlayer = { vm.openMediaPlayer(ctx) },
+                                    onPlayPause = { vm.toggleMediaPlayPause(ctx) },
+                                    onPrevious = { vm.mediaSkipPrevious(ctx) },
+                                    onNext = { vm.mediaSkipNext(ctx) },
+                                    onPlayTrackIndex = { idx -> vm.playFromPlaylistIndex(ctx, idx) },
+                                    onRemoveTrack = vm::removeFromPlaylist,
+                                    onDismiss = vm::dismissNowPlaying,
+                                    onDragBy = onDragBarBy,
+                                    onDragEnd = vm::saveNowPlayingPosition,
+                                )
+                            }
                         }
                     }
                 },

@@ -151,7 +151,7 @@ fun HomeScreen(
                         )
                     }
                 } else if (vm.galleryViewMode == ViewMode.LIST) {
-                    val nowPlayingPad = if (vm.nowPlaying != null) 96.dp else 0.dp
+                    val nowPlayingPad = if (vm.hasActiveAudioBar) 96.dp else 0.dp
                     LazyColumn(
                         contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp + nowPlayingPad),
                         modifier = Modifier.fillMaxSize(),
@@ -180,7 +180,7 @@ fun HomeScreen(
                                 onColumnsChange = vm::updateGalleryColumns,
                             ),
                     ) {
-                        val nowPlayingPad = if (vm.nowPlaying != null) 96.dp else 0.dp
+                        val nowPlayingPad = if (vm.hasActiveAudioBar) 96.dp else 0.dp
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(effectiveCols),
                             state = gridState,

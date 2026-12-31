@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -100,6 +101,7 @@ import java.security.MessageDigest
 
 enum class FileAction(val label: String, val icon: ImageVector) {
     PLAY_ALL("Play all", Icons.Rounded.PlayArrow),
+    PLAY_NEXT("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay),
     ADD_TO_PLAYLIST("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd),
     INSTALL("Install", Icons.Rounded.Android),
     PEEK_ARCHIVE("Browse contents", Icons.Rounded.FolderOpen),
@@ -151,9 +153,11 @@ fun FileActionsSheet(
     val actions = buildList {
         if (item.isDirectory && folderHasAudio) {
             add(FileAction.PLAY_ALL)
+            add(FileAction.PLAY_NEXT)
             add(FileAction.ADD_TO_PLAYLIST)
         }
         if (!item.isDirectory && item.category == FileCategory.AUDIO) {
+            add(FileAction.PLAY_NEXT)
             add(FileAction.ADD_TO_PLAYLIST)
         }
         if (isApk) add(FileAction.INSTALL)
