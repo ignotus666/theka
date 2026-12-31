@@ -24,11 +24,16 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 ## Features
 
 ### Gallery & Recents
-- **Gallery Home**: Detects photo & video folders, supports Mosaic and List views, sorting, hierarchical **Manage folders** (include/exclude folders across Gallery, Recent, and all categories, including `.nomedia` directories), album-cover grouping in the **Audio** section, and optionally excluding audio-album cover folders.
+- **Gallery Home**: Detects photo & video folders, supports Mosaic and List views, per-folder sorting (e.g. photos by date, album folders by name), hierarchical **Manage folders** (include/exclude folders across Gallery, Recent, and all categories, including `.nomedia` directories), and optionally excluding audio-album cover folders.
 - **Configurable Home Screen**: Set either **Gallery** or **Recent files** as your default home screen.
 - **Smart Grids**: Pinch-to-resize tiles per row independently per folder, per category pill, and per Recent day section (*Today*, *Yesterday*, *This week*, *Earlier*), with automatic column scaling in landscape.
 - **Smooth Navigation**: Mode-isolated sideways swiping across category pills, auto-scrolling pill strip, translucent floating header, and a smooth fast-scrollbar.
 - **Favourites & 30-Day Recycle Bin**: Star files into Favourites (with multi-select Unfavourite), or move deleted items to a 30-day Bin with thumbnail previews.
+
+### Audio Library & Album Playback
+- **Album Cover Grouping**: In the **Audio** section, folders with cover artwork (external cover images such as `cover.jpg` / `folder.jpg` or embedded track artwork) are grouped into **Albums** showing cover art and track counts, while loose audio files remain listed individually under **Tracks**.
+- **1-Tap Album & Multi-Album Playback**: Play an entire album—or multiple selected albums or tracks—directly in your preferred external player (such as **VLC**, Poweramp, Musicolet, or Foobar2000) via an auto-generated UTF-8 `.m3u8` playlist (with multi-file fallback). Start playback from the **Play (`▶`)** button on any album tile or row, the multi-select bar, a folder's `⋮` menu (**Play all**), or the top bar when browsing an audio folder. Playlists follow each folder's saved sort order and include multi-disc subfolders (e.g. `Disc 1`, `Disc 2`).
+- **Floating Now Playing Bar**: While audio launched from Theka is playing, a compact bar appears at the bottom of browsing screens showing cover artwork, the **current track title**, **album name & track position**, and animated equaliser bars. Use the inline **Previous / Play–Pause / Next** controls, dismiss the bar, or tap it to jump straight into your media player—requiring no extra permissions.
 
 ### File Manager
 - **Side-Drawer File Tree**: Swipe from the left edge to browse Internal Storage, SD cards, and USB OTG volumes, plus pinned folders.
