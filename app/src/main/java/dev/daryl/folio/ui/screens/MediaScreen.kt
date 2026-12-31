@@ -5,17 +5,25 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -34,11 +43,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
@@ -46,8 +57,10 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,21 +87,34 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import dev.daryl.folio.data.AudioAlbumFolder
+import dev.daryl.folio.data.AudioLibrary
 import dev.daryl.folio.data.FileCategory
 import dev.daryl.folio.data.FileItem
 import dev.daryl.folio.data.HomeTab
+import dev.daryl.folio.data.LocalThumb
 import dev.daryl.folio.data.MediaFilter
+import dev.daryl.folio.data.StorageVolumes
 import dev.daryl.folio.data.ViewMode
 import dev.daryl.folio.ui.FileIntents
 import dev.daryl.folio.ui.MainViewModel
 import dev.daryl.folio.ui.Screen
+import dev.daryl.folio.ui.components.CategoryBadge
 import dev.daryl.folio.ui.components.FileDialogState
 import dev.daryl.folio.ui.components.FileRow
 import dev.daryl.folio.ui.components.FileTile
@@ -104,6 +130,7 @@ import dev.daryl.folio.ui.components.openItem
 import dev.daryl.folio.ui.components.pinchToResizeAtY
 import dev.daryl.folio.ui.components.pinchToResizeColumns
 import dev.daryl.folio.ui.t
+import java.io.File
 import java.util.Calendar
 
 private data class DayGroup(val title: String, val items: List<FileItem>)
@@ -122,7 +149,19 @@ fun MediaScreen(
     val scope = rememberCoroutineScope()
     val selection = vm.selection
     val selectionMode = selection.isNotEmpty()
-    val selectedItems = { vm.mediaItems.filter { it.file in selection } }
+    val selectedItems = {
+        if (!screen.recent && screen.filter == MediaFilter.AUDIO) {
+            val lib = vm.audioLibrary
+            val albumItems = lib?.albums
+                ?.filter { it.folder in selection }
+                ?.map { FileItem.from(it.folder, countChildren = false).copy(childCount = it.trackCount) }
+                ?: emptyList()
+            val trackItems = lib?.looseTracks?.filter { it.file in selection } ?: emptyList()
+            albumItems + trackItems
+        } else {
+            vm.mediaItems.filter { it.file in selection }
+        }
+    }
     var menu by remember { mutableStateOf(false) }
     var newDocDialog by remember { mutableStateOf(false) }
     var headerHeightPx by remember { mutableIntStateOf(0) }
@@ -219,6 +258,32 @@ fun MediaScreen(
                 modifier = Modifier.fillMaxSize(),
             ) { pageIdx ->
             val activeFilter = pageFilters[pageIdx]
+            if (!screen.recent && activeFilter == MediaFilter.AUDIO) {
+                val lib = vm.audioLibrary
+                Box(Modifier.fillMaxSize()) {
+                    when {
+                        lib == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        lib.isEmpty -> Box(Modifier.fillMaxSize().padding(top = topInsetDp)) {
+                            EmptyState(
+                                Icons.Rounded.History,
+                                t("No audio found"),
+                                t("Nothing here"),
+                            )
+                        }
+                        else -> AudioLibraryPage(
+                            vm = vm,
+                            library = lib,
+                            selection = selection,
+                            selectionMode = selectionMode,
+                            topInsetDp = topInsetDp,
+                            bottomPadding = padding.calculateBottomPadding(),
+                            headerMeasured = headerHeightPx > 0,
+                            dialogs = dialogs,
+                        )
+                    }
+                }
+                return@HorizontalPager
+            }
             val pageItems = vm.cachedMediaFor(activeFilter, screen.recent)
                 ?: if (activeFilter == screen.filter) vm.mediaItems else emptyList()
             val pageLoading = (vm.cachedMediaFor(activeFilter, screen.recent) == null) &&
@@ -630,6 +695,441 @@ fun MediaScreen(
             },
             onDismiss = { newDocDialog = false },
         )
+    }
+}
+
+@Composable
+private fun AudioLibraryPage(
+    vm: MainViewModel,
+    library: AudioLibrary,
+    selection: Set<File>,
+    selectionMode: Boolean,
+    topInsetDp: Dp,
+    bottomPadding: Dp,
+    headerMeasured: Boolean,
+    dialogs: FileDialogState,
+) {
+    val context = LocalContext.current
+    val showSectionHeaders = library.albums.isNotEmpty() && library.looseTracks.isNotEmpty()
+    val topKey = library.albums.firstOrNull()?.folder?.absolutePath ?: library.looseTracks.firstOrNull()?.path
+
+    if (vm.recentViewMode == ViewMode.LIST) {
+        val listState = rememberLazyListState()
+        var userScrolled by remember { mutableStateOf(false) }
+        LaunchedEffect(listState.isScrollInProgress) {
+            if (listState.isScrollInProgress) userScrolled = true
+        }
+        LaunchedEffect(topKey, headerMeasured) {
+            if (!userScrolled) listState.scrollToItem(0, 0)
+        }
+        val totalEntries = library.albums.size + library.looseTracks.size + if (showSectionHeaders) 2 else 0
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = topInsetDp + 4.dp, bottom = bottomPadding + 24.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (showSectionHeaders) {
+                item(key = "h_albums") {
+                    Text(
+                        t("Albums"),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 4.dp),
+                    )
+                }
+            }
+            items(library.albums, key = { "alb_${it.folder.absolutePath}" }) { album ->
+                val isRemovable = remember(album.folder, vm.volumes) {
+                    StorageVolumes.volumeFor(album.folder, vm.volumes)?.isRemovable == true
+                }
+                AudioAlbumRow(
+                    album = album,
+                    isRemovable = isRemovable,
+                    selected = album.folder in selection,
+                    selectionMode = selectionMode,
+                    onClick = {
+                        if (selectionMode) vm.toggleSelection(album.folder)
+                        else vm.openFolder(album.folder, galleryMode = false)
+                    },
+                    onLongClick = { vm.toggleSelection(album.folder) },
+                    onMore = {
+                        dialogs.sheetItem = FileItem.from(album.folder, countChildren = false)
+                            .copy(childCount = album.trackCount)
+                    },
+                )
+            }
+            if (showSectionHeaders) {
+                item(key = "h_tracks") {
+                    Text(
+                        t("Tracks"),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+            }
+            items(library.looseTracks, key = { it.path }) { item ->
+                FileRow(
+                    item = item,
+                    selected = item.file in selection,
+                    selectionMode = selectionMode,
+                    onClick = {
+                        if (selectionMode) vm.toggleSelection(item.file)
+                        else openItem(item, vm, dialogs, context)
+                    },
+                    onLongClick = { vm.toggleSelection(item.file) },
+                    onMore = { dialogs.sheetItem = item },
+                    subtitle = "${formatSize(item.size)}  •  ${formatDate(item.lastModified)}  •  ${item.file.parentFile?.name ?: ""}",
+                    thumbSize = 58.dp,
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize().padding(top = topInsetDp)) {
+            ListFastScrollbar(state = listState, itemCount = totalEntries)
+        }
+    } else {
+        val gridState = rememberLazyGridState()
+        var userScrolled by remember { mutableStateOf(false) }
+        LaunchedEffect(gridState.isScrollInProgress) {
+            if (gridState.isScrollInProgress) userScrolled = true
+        }
+        LaunchedEffect(topKey, headerMeasured) {
+            if (!userScrolled) gridState.scrollToItem(0, 0)
+        }
+        val categoryKey = "cat_AUDIO"
+        val portraitCols = vm.recentColumnsFor(categoryKey)
+        val effectiveCols = effectiveGridColumns(portraitCols)
+        val totalGridItems = library.albums.size + library.looseTracks.size
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pinchToResizeColumns(
+                    columns = portraitCols,
+                    onColumnsChange = { vm.updateRecentSectionColumns(categoryKey, it) },
+                ),
+        ) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(effectiveCols),
+                state = gridState,
+                contentPadding = PaddingValues(
+                    start = 10.dp,
+                    end = 10.dp,
+                    top = topInsetDp + 4.dp,
+                    bottom = bottomPadding + 24.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (showSectionHeaders) {
+                    item(key = "h_albums", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            t("Albums"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+                items(library.albums, key = { "alb_${it.folder.absolutePath}" }) { album ->
+                    val isRemovable = remember(album.folder, vm.volumes) {
+                        StorageVolumes.volumeFor(album.folder, vm.volumes)?.isRemovable == true
+                    }
+                    AudioAlbumTile(
+                        album = album,
+                        isRemovable = isRemovable,
+                        selected = album.folder in selection,
+                        selectionMode = selectionMode,
+                        columns = portraitCols,
+                        onClick = {
+                            if (selectionMode) vm.toggleSelection(album.folder)
+                            else vm.openFolder(album.folder, galleryMode = false)
+                        },
+                        onLongClick = { vm.toggleSelection(album.folder) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+                if (showSectionHeaders) {
+                    item(key = "h_tracks", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            t("Tracks"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+                items(library.looseTracks, key = { it.path }) { item ->
+                    FileTile(
+                        item = item,
+                        selected = item.file in selection,
+                        selectionMode = selectionMode,
+                        onClick = {
+                            if (selectionMode) vm.toggleSelection(item.file)
+                            else openItem(item, vm, dialogs, context)
+                        },
+                        onLongClick = { vm.toggleSelection(item.file) },
+                        modifier = Modifier.animateItem(),
+                        columns = portraitCols,
+                    )
+                }
+            }
+            Box(Modifier.fillMaxSize().padding(top = topInsetDp)) {
+                GridFastScrollbar(
+                    state = gridState,
+                    itemCount = totalGridItems,
+                    columns = effectiveCols,
+                )
+            }
+        }
+    }
+}
+
+private fun albumThumbModel(album: AudioAlbumFolder): LocalThumb? = when {
+    album.coverImage != null -> LocalThumb(album.coverImage, isVideo = false, isAudioArt = false)
+    album.embeddedArtTrack != null -> LocalThumb(album.embeddedArtTrack, isVideo = false, isAudioArt = true)
+    else -> null
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AudioAlbumTile(
+    album: AudioAlbumFolder,
+    isRemovable: Boolean,
+    selected: Boolean,
+    selectionMode: Boolean,
+    columns: Int,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val corner = if (columns >= 4) 10.dp else if (columns == 3) 14.dp else 18.dp
+    val shape = RoundedCornerShape(corner)
+    val thumb = remember(album.coverImage, album.embeddedArtTrack) { albumThumbModel(album) }
+    val trackText = t(if (album.trackCount == 1) "1 track" else "${album.trackCount} tracks")
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(
+                if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape)
+                else Modifier,
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CategoryBadge(FileCategory.AUDIO, size = if (columns >= 4) 36.dp else 56.dp)
+        }
+        if (thumb != null) {
+            AsyncImage(
+                model = thumb,
+                contentDescription = album.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // Subtle album icon badge in top-left
+        val badgeSize = if (columns >= 4) 20.dp else if (columns == 3) 24.dp else 28.dp
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(if (columns >= 3) 5.dp else 8.dp)
+                .size(badgeSize)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Album,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(badgeSize * 0.62f),
+            )
+        }
+
+        val padH = when (columns) { 2 -> 12.dp; 3 -> 8.dp; else -> 6.dp }
+        val padV = when (columns) { 2 -> 9.dp; 3 -> 5.dp; else -> 4.dp }
+        val titleSize = when (columns) { 2 -> 14.sp; 3 -> 11.sp; else -> 10.sp }
+        val countSize = when (columns) { 2 -> 11.sp; else -> 9.5.sp }
+
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.76f))
+                .padding(horizontal = padH, vertical = padV),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (columns >= 4) "${album.name} (${album.trackCount})" else album.name,
+                        fontSize = titleSize,
+                        lineHeight = titleSize * 1.2f,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (columns < 4) {
+                        Text(
+                            if (album.parentHint != null && columns == 2) "${album.parentHint} • $trackText" else trackText,
+                            fontSize = countSize,
+                            lineHeight = countSize * 1.2f,
+                            color = Color.White.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (isRemovable && columns < 4) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Rounded.SdCard,
+                        contentDescription = "SD card",
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(if (columns == 3) 14.dp else 18.dp),
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = selectionMode,
+            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.8f),
+            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+        ) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Checkbox(checked = selected, onCheckedChange = { onClick() })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AudioAlbumRow(
+    album: AudioAlbumFolder,
+    isRemovable: Boolean,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val bg by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        label = "albumRowBg",
+    )
+    val thumb = remember(album.coverImage, album.embeddedArtTrack) { albumThumbModel(album) }
+    val trackText = t(if (album.trackCount == 1) "1 track" else "${album.trackCount} tracks")
+    val subtitle = buildString {
+        append(trackText)
+        if (album.parentHint != null) append("  •  ${album.parentHint}")
+        append("  •  ${formatDate(album.lastModified)}")
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
+            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(58.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            CategoryBadge(FileCategory.AUDIO, size = 58.dp)
+            if (thumb != null) {
+                AsyncImage(
+                    model = thumb,
+                    contentDescription = album.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    album.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isRemovable) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Rounded.SdCard,
+                        contentDescription = "SD card",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AnimatedContent(
+            targetState = selectionMode,
+            transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.85f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.85f)) },
+            label = "albumRowTrailing",
+        ) { selecting ->
+            if (selecting) {
+                Checkbox(checked = selected, onCheckedChange = { onClick() })
+            } else {
+                IconButton(onClick = onMore) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "More options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 

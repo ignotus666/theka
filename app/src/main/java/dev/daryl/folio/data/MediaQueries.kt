@@ -2,6 +2,7 @@ package dev.daryl.folio.data
 
 import android.content.ContentResolver
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.provider.MediaStore
 import java.io.File
@@ -47,6 +48,24 @@ data class CategoryFolder(
 ) {
     val primaryCategory: FolderMediaCategory
         get() = categoryCounts.maxByOrNull { it.value }?.key ?: FolderMediaCategory.PHOTOS_VIDEOS
+}
+
+data class AudioAlbumFolder(
+    val folder: File,
+    val name: String,
+    val parentHint: String?,
+    val coverImage: File?,
+    val embeddedArtTrack: File?,
+    val trackCount: Int,
+    val totalBytes: Long,
+    val lastModified: Long,
+)
+
+data class AudioLibrary(
+    val albums: List<AudioAlbumFolder>,
+    val looseTracks: List<FileItem>,
+) {
+    val isEmpty: Boolean get() = albums.isEmpty() && looseTracks.isEmpty()
 }
 
 /** Fast, index-backed queries (recent files, files by category, media folders) using MediaStore. */
@@ -595,6 +614,202 @@ object MediaQueries {
         }
 
         return result
+    }
+
+    private val COVER_NAME_HINTS = listOf("cover", "folder", "album", "front", "artwork", "art", "jacket", "thumb")
+    private val GENERIC_NON_ALBUM_DIRS = setOf(
+        "0", "emulated", "storage", "sdcard",
+        "download", "downloads", "documents", "dcim", "pictures", "movies",
+        "notifications", "ringtones", "alarms", "recordings", "podcasts",
+    )
+    private val HIDDEN_PARENT_HINTS = setOf("0", "emulated", "storage", "sdcard", "music", "audio")
+
+    private fun isGenericNonAlbumFolder(dir: File): Boolean {
+        val nameLower = dir.name.lowercase(Locale.ROOT)
+        if (nameLower.isEmpty() || nameLower in GENERIC_NON_ALBUM_DIRS) return true
+        // Storage volume root (e.g. /storage/emulated/0 or /storage/ABCD-1234)
+        val parentPath = dir.parentFile?.absolutePath?.lowercase(Locale.ROOT) ?: return true
+        return parentPath == "/storage" || parentPath == "/storage/emulated"
+    }
+
+    private fun findAlbumCoverImage(dir: File, audioCount: Int): File? {
+        val children = dir.listFiles() ?: return null
+        val images = ArrayList<File>()
+        var otherFiles = 0
+        for (f in children) {
+            if (!f.isFile || f.name.startsWith(".")) continue
+            when (FileTypes.category(f, isDir = false)) {
+                FileCategory.IMAGE -> images += f
+                FileCategory.AUDIO -> Unit
+                else -> otherFiles++
+            }
+        }
+        if (images.isEmpty()) return null
+
+        val parentPath = dir.parentFile?.absolutePath?.lowercase(Locale.ROOT) ?: ""
+        val isVolumeRoot = parentPath == "/storage" || parentPath == "/storage/emulated"
+        if (!isVolumeRoot) {
+            // Prefer explicit cover filenames (cover.jpg, folder.jpg, front.png, album.jpg, etc.)
+            for (hint in COVER_NAME_HINTS) {
+                images.firstOrNull { f ->
+                    val base = f.nameWithoutExtension.lowercase(Locale.ROOT)
+                    base == hint || base.startsWith("${hint}_") || base.startsWith("${hint}-") || base.contains(hint)
+                }?.let { return it }
+            }
+        }
+
+        // Otherwise only treat an arbitrary image as an album cover inside a real audio folder
+        if (isGenericNonAlbumFolder(dir)) return null
+        return if ((audioCount >= 2 || (audioCount == 1 && otherFiles == 0)) && audioCount >= images.size) {
+            images.minByOrNull { it.name.lowercase(Locale.ROOT) }
+        } else null
+    }
+
+    private fun findEmbeddedArtTrack(tracks: List<FileItem>): File? {
+        val mmr = MediaMetadataRetriever()
+        try {
+            val limit = minOf(tracks.size, 2)
+            for (i in 0 until limit) {
+                val file = tracks[i].file
+                val hasArt = runCatching {
+                    mmr.setDataSource(file.absolutePath)
+                    mmr.embeddedPicture != null
+                }.getOrDefault(false)
+                if (hasArt) return file
+            }
+        } finally {
+            runCatching { mmr.release() }
+        }
+        return null
+    }
+
+    /**
+     * Queries all audio files (honouring exclude/include folder rules) and groups album folders
+     * that have cover art (either an external cover image or embedded track art) into single
+     * [AudioAlbumFolder] entries, leaving tracks from folders without cover art as [AudioLibrary.looseTracks].
+     */
+    fun queryAudioLibrary(
+        context: Context,
+        showHidden: Boolean = false,
+        excludedFolders: Set<String> = emptySet(),
+        includedFolders: Set<String> = emptySet(),
+        looseLimit: Int = 500,
+    ): AudioLibrary {
+        val mt = MediaStore.Files.FileColumns.MEDIA_TYPE
+        val selection = "$mt = ? OR ${MediaStore.MediaColumns.MIME_TYPE} LIKE ?"
+        val args = arrayOf(
+            MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO.toString(),
+            "audio/%",
+        )
+
+        @Suppress("DEPRECATION")
+        val projection = arrayOf(MediaStore.MediaColumns.DATA)
+        val queryArgs = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")
+        }
+
+        val canonDirCache = HashMap<String, Pair<File, String>>()
+        fun resolveParent(rawParent: File): Pair<File, String> {
+            val rawPath = rawParent.absolutePath
+            canonDirCache[rawPath]?.let { return it }
+            val canon = canonicalDir(rawParent)
+            val path = canon.absolutePath
+            val key = (if (path.length > 1) path.trimEnd('/') else path).lowercase(Locale.ROOT)
+            val pair = canon to key
+            canonDirCache[rawPath] = pair
+            return pair
+        }
+
+        val normalizedExcluded = excludedFolders.mapTo(HashSet(excludedFolders.size)) { resolveParent(File(it)).second }
+        val normalizedIncluded = includedFolders.mapTo(HashSet(includedFolders.size)) { resolveParent(File(it)).second }
+
+        class FolderBucket(
+            val folder: File,
+            val tracks: ArrayList<FileItem> = ArrayList(),
+            var totalBytes: Long = 0L,
+            var lastModified: Long = 0L,
+        )
+
+        val buckets = LinkedHashMap<String, FolderBucket>()
+        val seenFiles = HashSet<String>()
+
+        fun recordTrack(canonParent: File, parentKey: String, file: File) {
+            val fileKey = "$parentKey/${file.name.lowercase(Locale.ROOT)}"
+            if (!seenFiles.add(fileKey)) return
+            val item = FileItem.from(file, countChildren = false)
+            val bucket = buckets.getOrPut(parentKey) { FolderBucket(canonParent) }
+            bucket.tracks += item
+            bucket.totalBytes += item.size
+            if (item.lastModified > bucket.lastModified) bucket.lastModified = item.lastModified
+        }
+
+        context.contentResolver.query(uri, projection, queryArgs, null)?.use { c ->
+            while (c.moveToNext()) {
+                val path = c.getString(0) ?: continue
+                if (!showHidden && path.contains("/.")) continue
+                val file = File(path)
+                if (!file.isFile) continue
+                val rawParent = file.parentFile ?: continue
+                val (canonParent, parentKey) = resolveParent(rawParent)
+                if (normalizedExcluded.isNotEmpty() && isExcludedByRules(parentKey, normalizedExcluded, normalizedIncluded)) {
+                    continue
+                }
+                recordTrack(canonParent, parentKey, File(canonParent, file.name))
+            }
+        }
+
+        if (includedFolders.isNotEmpty()) {
+            scanIncludedDirs(
+                includedFolders = includedFolders,
+                excludedKeys = normalizedExcluded,
+                includedKeys = normalizedIncluded,
+                showHidden = showHidden,
+                resolveParent = ::resolveParent,
+            ) { canonDir, dirKey, file ->
+                if (FileTypes.category(file, isDir = false) == FileCategory.AUDIO) {
+                    recordTrack(canonDir, dirKey, file)
+                }
+            }
+        }
+
+        val albums = ArrayList<AudioAlbumFolder>()
+        val looseTracks = ArrayList<FileItem>()
+
+        for (bucket in buckets.values) {
+            val dir = bucket.folder
+            val coverImg = findAlbumCoverImage(dir, bucket.tracks.size)
+            val embeddedTrack = if (coverImg == null && bucket.tracks.size >= 2 && !isGenericNonAlbumFolder(dir)) {
+                findEmbeddedArtTrack(bucket.tracks)
+            } else null
+
+            if (coverImg != null || embeddedTrack != null) {
+                val rawParentName = dir.parentFile?.name?.takeIf {
+                    it.isNotBlank() && it.lowercase(Locale.ROOT) !in HIDDEN_PARENT_HINTS
+                }
+                albums += AudioAlbumFolder(
+                    folder = dir,
+                    name = dir.name.ifEmpty { dir.absolutePath },
+                    parentHint = rawParentName,
+                    coverImage = coverImg,
+                    embeddedArtTrack = embeddedTrack,
+                    trackCount = bucket.tracks.size,
+                    totalBytes = bucket.totalBytes,
+                    lastModified = bucket.lastModified,
+                )
+            } else {
+                looseTracks.addAll(bucket.tracks)
+            }
+        }
+
+        albums.sortWith(
+            compareByDescending<AudioAlbumFolder> { it.lastModified }
+                .thenBy(NaturalOrder) { it.name },
+        )
+        looseTracks.sortByDescending { it.lastModified }
+        val cappedLoose = if (looseTracks.size > looseLimit) looseTracks.subList(0, looseLimit).toList() else looseTracks
+        return AudioLibrary(albums = albums, looseTracks = cappedLoose)
     }
 
     /** Fast global filename search across Internal Storage and SD cards via MediaStore. */

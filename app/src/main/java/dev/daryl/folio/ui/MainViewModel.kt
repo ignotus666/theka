@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import dev.daryl.folio.data.AccentPalette
 import dev.daryl.folio.data.AppLanguage
 import dev.daryl.folio.data.Archives
+import dev.daryl.folio.data.AudioLibrary
 import dev.daryl.folio.data.CategoryFolder
 import dev.daryl.folio.data.DeleteBehavior
 import dev.daryl.folio.data.DocumentParser
@@ -235,6 +236,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var mediaCache by mutableStateOf<Map<String, List<FileItem>>>(emptyMap())
         private set
     var mediaLoading by mutableStateOf(false)
+        private set
+    var audioLibrary by mutableStateOf<AudioLibrary?>(null)
+        private set
+    var audioLibraryLoading by mutableStateOf(false)
         private set
 
     // ---- safe vault -----------------------------------------------------------------------
@@ -498,6 +503,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.hiddenGalleryFolders = hidden
         settings.includedGalleryFolders = included
         mediaCache = emptyMap()
+        audioLibrary = null
         refreshHome()
     }
 
@@ -1239,6 +1245,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         mediaCache[mediaCacheKey(filter, recent)]
 
     fun preloadMedia(filter: MediaFilter, recent: Boolean) {
+        if (!recent && filter == MediaFilter.AUDIO) {
+            if (audioLibrary != null || audioLibraryLoading) return
+            viewModelScope.launch {
+                audioLibraryLoading = true
+                audioLibrary = fetchAudioLibrary()
+                audioLibraryLoading = false
+            }
+            return
+        }
         val key = mediaCacheKey(filter, recent)
         if (filter != MediaFilter.FAVORITES && key in mediaCache) return
         viewModelScope.launch {
@@ -1246,6 +1261,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             mediaCache = mediaCache + (key to loaded)
         }
     }
+
+    private suspend fun fetchAudioLibrary(): AudioLibrary =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                MediaQueries.queryAudioLibrary(
+                    context = context,
+                    showHidden = showHidden,
+                    excludedFolders = hiddenGalleryFolders,
+                    includedFolders = includedGalleryFolders,
+                )
+            }.getOrDefault(AudioLibrary(emptyList(), emptyList()))
+        }
 
     private suspend fun fetchMediaList(filter: MediaFilter, recent: Boolean): List<FileItem> =
         withContext(Dispatchers.IO) {
@@ -1270,6 +1297,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     private fun loadMedia(filter: MediaFilter, recent: Boolean) {
+        if (!recent && filter == MediaFilter.AUDIO) {
+            mediaItems = audioLibrary?.looseTracks ?: emptyList()
+            viewModelScope.launch {
+                audioLibraryLoading = true
+                mediaLoading = true
+                val loaded = fetchAudioLibrary()
+                audioLibrary = loaded
+                mediaItems = loaded.looseTracks
+                audioLibraryLoading = false
+                mediaLoading = false
+            }
+            return
+        }
         val key = mediaCacheKey(filter, recent)
         mediaItems = mediaCache[key] ?: emptyList()
         viewModelScope.launch {
@@ -1427,23 +1467,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         showHidden = !showHidden
         settings.showHidden = showHidden
         mediaCache = emptyMap()
+        audioLibrary = null
         reloadCurrent()
     }
 
     // ---- selection ------------------------------------------------------------------------
+
+    private fun currentSelectableFiles(): Set<File> = when (val s = screen) {
+        is Screen.Media -> {
+            if (!s.recent && s.filter == MediaFilter.AUDIO) {
+                val lib = audioLibrary
+                if (lib != null) {
+                    (lib.albums.map { it.folder } + lib.looseTracks.map { it.file }).toSet()
+                } else {
+                    mediaItems.map { it.file }.toSet()
+                }
+            } else {
+                mediaItems.map { it.file }.toSet()
+            }
+        }
+        else -> items.map { it.file }.toSet()
+    }
 
     fun toggleSelection(file: File) {
         selection = if (file in selection) selection - file else selection + file
     }
 
     fun selectAll() {
-        val source = if (screen is Screen.Media) mediaItems else items
-        selection = source.map { it.file }.toSet()
+        selection = currentSelectableFiles()
     }
 
     fun toggleSelectAll() {
-        val source = if (screen is Screen.Media) mediaItems else items
-        val all = source.map { it.file }.toSet()
+        val all = currentSelectableFiles()
         selection = if (all.isNotEmpty() && selection.containsAll(all)) emptySet() else all
     }
 

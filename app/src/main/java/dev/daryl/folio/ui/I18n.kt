@@ -97,6 +97,7 @@ object I18n {
         REGEX_SUBFOLDERS.matchEntire(en)?.let { return "${it.groupValues[1]} subcarpetas" }
         REGEX_DIRECT_FILES.matchEntire(en)?.let { return "${it.groupValues[1]} archivos directos" }
         REGEX_ALL_OF.matchEntire(en)?.let { return "Todo en ${it.groupValues[1]}" }
+        REGEX_TRACKS.matchEntire(en)?.let { return "${it.groupValues[1]} pistas" }
         return en
     }
 
@@ -131,6 +132,7 @@ object I18n {
     private val REGEX_SUBFOLDERS = Regex("""^(\d+) subfolders$""")
     private val REGEX_DIRECT_FILES = Regex("""^(\d+) direct files$""")
     private val REGEX_ALL_OF = Regex("""^All of (.+)$""")
+    private val REGEX_TRACKS = Regex("""^(\d+) tracks$""")
 
     private val ES_EXACT: Map<String, String> = mapOf(
         // App & Navigation
@@ -142,6 +144,9 @@ object I18n {
         "Images" to "Imágenes",
         "Videos" to "Vídeos",
         "Audio" to "Audio",
+        "Albums" to "Álbumes",
+        "Tracks" to "Pistas",
+        "1 track" to "1 pista",
         "Docs" to "Docs",
         "Documents" to "Documentos",
         "Archives" to "Comprimidos",

@@ -24,7 +24,7 @@ A fast, ad-free, tracker-free Android **gallery, file manager, photo & document 
 ## Features
 
 ### Gallery & Recents
-- **Gallery Home**: Detects photo & video folders, supports Mosaic and List views, sorting, hierarchical **Manage folders** (include/exclude folders across Gallery, Recent, and all categories, including `.nomedia` directories), and optionally excluding audio-album cover folders.
+- **Gallery Home**: Detects photo & video folders, supports Mosaic and List views, sorting, hierarchical **Manage folders** (include/exclude folders across Gallery, Recent, and all categories, including `.nomedia` directories), album-cover grouping in the **Audio** section, and optionally excluding audio-album cover folders.
 - **Configurable Home Screen**: Set either **Gallery** or **Recent files** as your default home screen.
 - **Smart Grids**: Pinch-to-resize tiles per row independently per folder, per category pill, and per Recent day section (*Today*, *Yesterday*, *This week*, *Earlier*), with automatic column scaling in landscape.
 - **Smooth Navigation**: Mode-isolated sideways swiping across category pills, auto-scrolling pill strip, translucent floating header, and a smooth fast-scrollbar.

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
+import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.os.Build
 import android.provider.MediaStore
@@ -25,8 +26,9 @@ data class LocalThumb(
     val isVideo: Boolean,
     val lastModified: Long = file.lastModified(),
     val size: Long = file.length(),
+    val isAudioArt: Boolean = false,
 ) {
-    val cacheKey: String get() = "${file.absolutePath}|$lastModified|$size"
+    val cacheKey: String get() = "${file.absolutePath}|$lastModified|$size|${if (isAudioArt) "a" else if (isVideo) "v" else "i"}"
 }
 
 /**
@@ -61,7 +63,7 @@ class LocalThumbnailFetcher(
         }
 
         // 2. Generate thumbnail via Android's fast native / EXIF / hardware decoder
-        val bitmap = generateThumbnail(data.file, data.isVideo) ?: return null
+        val bitmap = generateThumbnail(data.file, data.isVideo, data.isAudioArt) ?: return null
 
         // 3. Persist to disk cache atomically so future opens are instant
         runCatching {
@@ -79,8 +81,17 @@ class LocalThumbnailFetcher(
         )
     }
 
-    private fun generateThumbnail(file: File, isVideo: Boolean): Bitmap? = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private fun generateThumbnail(file: File, isVideo: Boolean, isAudioArt: Boolean): Bitmap? = runCatching {
+        if (isAudioArt) {
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(file.absolutePath)
+                val art = mmr.embeddedPicture ?: return null
+                decodeSampledBytes(art, THUMB_PX)
+            } finally {
+                runCatching { mmr.release() }
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val target = Size(THUMB_PX, THUMB_PX)
             if (isVideo) ThumbnailUtils.createVideoThumbnail(file, target, null)
             else ThumbnailUtils.createImageThumbnail(file, target, null)
@@ -93,6 +104,16 @@ class LocalThumbnailFetcher(
             }
         }
     }.getOrNull()
+
+    private fun decodeSampledBytes(bytes: ByteArray, reqSize: Int): Bitmap? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        var sample = 1
+        val maxDim = maxOf(opts.outWidth, opts.outHeight)
+        while (maxDim / sample > reqSize * 2) sample *= 2
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+    }
 
     private fun decodeSampledBitmap(file: File, reqSize: Int): Bitmap? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }

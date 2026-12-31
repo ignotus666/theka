@@ -87,7 +87,7 @@ class Settings(context: Context) {
     }
 
     fun recentSectionColumns(section: String): Int {
-        val default = if (section == "Today" || section == "Yesterday") 2 else 3
+        val default = if (section == "Today" || section == "Yesterday" || section == "cat_AUDIO") 2 else 3
         return prefs.getInt("recent_cols_$section", default).coerceIn(2, 4)
     }
 
